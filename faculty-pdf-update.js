@@ -19,7 +19,10 @@
     const subjectAliases = [
         ['AI', 'ARTIFICIALINTELLIGENCE'], ['DL', 'DIGITALLITERACY'],
         ['CS', 'COMPUTERSCIENCE'], ['IP', 'INFORMATICSPRACTICES'],
-        ['MATHS', 'MATHEMATICS'], ['WORKEXPERIANCE', 'WORKEXPERIENCE']
+        ['MATHS', 'MATHEMATICS'], ['WORKEXPERIANCE', 'WORKEXPERIENCE'],
+        ['BST', 'BSTD', 'BUSINESSSTUDIES'], ['POLITICALSCIENCE', 'POLSCI'],
+        ['SOCIALSCIENCE', 'SOCIALSTUDIES'], ['COMPUTERLITERACY', 'COMPUTERLIT'],
+        ['COUNSELING', 'COUNSELLING']
     ];
     let preview;
     let loading = 0;
@@ -73,9 +76,9 @@
         rows.forEach(([name, cls, sec, sourceSubject]) => {
             const key = `${cls}-${sec}`;
             const config = sectionConfigs[key];
-            const subjects = (Array.isArray(config) ? config : config?.subjects || []).filter(s => subjectKey(s) === subjectKey(sourceSubject));
+            const subjects = [...new Set(Array.isArray(config) ? config : Object.values(config?.subjects || {}))].filter(s => subjectKey(s) === subjectKey(sourceSubject));
             if (subjects.length !== 1) {
-                changes.push({ issue: `${key} · ${sourceSubject}: check the VEMS subject mapping for ${name}.` });
+                changes.push({ issue: `${key} · ${sourceSubject}: check the VEMS subject mapping for ${name}.`, mapping: true });
                 return;
             }
             const subject = subjects[0];
@@ -104,15 +107,24 @@
                 }
                 if (owners.includes(target)) continue;
                 const previous = owners.length === 1 ? owners[0] : null;
-                const raiHandover = ['12-A|CHEMISTRY', '12-B|CHEMISTRY', '7-C|SCIENCE', '8-D|SCIENCE'].includes(`${cls}-${sec}|${subjectKey(subject)}`);
-                const transfer = raiHandover && nameKey(name) === 'NAGENDRARAI' && previous && ['IPIRIBA','IBIRIBA'].includes(nameKey(previous.name))
-                    && (previous.allotments || []).filter(matchesSlot).length === 1
-                    && allotmentSubjectParts(previous.allotments.find(matchesSlot).subject).length === 1;
+                const previousAllotments = (previous?.allotments || []).filter(matchesSlot);
+                const transfer = !shared && previousAllotments.length === 1
+                    && allotmentSubjectParts(previousAllotments[0].subject).length === 1;
                 if (owners.length && !shared && !transfer) {
                     changes.push({ issue: `${label}: review ${owners.map(t => t.name).join(', ')} → ${name}.` });
                     continue;
                 }
-                changes.push({ label, before: owners.map(t => t.name).join(', '), after: target?.name || name, target, desig, previous: transfer ? previous : null, matchesSlot, allotment: { cls, sec, subject } });
+                const allotment = { cls, sec, subject };
+                if (transfer) {
+                    const saved = previousAllotments[0];
+                    const originalSetter = saved.qpSetter;
+                    const qpSetter = !originalSetter || originalSetter === 'Self' ? previous.name
+                        : originalSetter.startsWith('TEAM::') ? originalSetter.replace(/\bSelf\b/g, String(previous.id))
+                        : originalSetter;
+                    const evaluator = !saved.evaluator || saved.evaluator === 'Self' ? previous.name : saved.evaluator;
+                    Object.assign(allotment, saved, { cls, sec, subject, qpSetter, evaluator });
+                }
+                changes.push({ label, before: owners.map(t => t.name).join(', '), after: target?.name || name, target, desig, previous: transfer ? previous : null, matchesSlot, allotment, shared });
             }
         }
         return changes;
@@ -120,21 +132,38 @@
 
     function display(changes) {
         review.replaceChildren();
+        const issues = document.createElement('details');
+        const summary = document.createElement('summary');
+        issues.append(summary);
+        let count = 0;
+        let unmapped = 0;
         changes.forEach((item, index) => {
             const row = document.createElement(item.issue ? 'p' : 'label');
             row.className = 'block rounded border p-2';
-            if (!item.issue) {
-                const checkbox = document.createElement('input');
-                checkbox.type = 'checkbox';
-                checkbox.value = index;
-                checkbox.className = 'mr-2';
-                row.append(checkbox);
+            if (item.issue) {
+                row.append(item.issue);
+                issues.append(row);
+                if (item.mapping) unmapped++;
+                return;
             }
-            row.append(item.issue || `${item.label}: ${item.before || 'Unassigned'} → ${item.after}`);
+            count++;
+            const checkbox = document.createElement('input');
+            checkbox.type = 'checkbox';
+            checkbox.value = index;
+            checkbox.className = 'mr-2';
+            row.append(checkbox, item.shared && item.before
+                ? `${item.label}: Add ${item.after} alongside ${item.before}`
+                : `${item.label}: ${item.before || 'Unassigned'} → ${item.after}`);
             review.append(row);
         });
-        const count = changes.filter(item => !item.issue).length;
-        status.textContent = `${count} selectable changes, ${changes.length - count} rows for manual review. Subjects without an exact VEMS mapping are excluded. Saved exam assignments must be reviewed in the Exam Vault.`;
+        const skipped = changes.length - count;
+        if (skipped) {
+            summary.textContent = `Review ${skipped} excluded rows`;
+            review.append(issues);
+        }
+        status.textContent = count
+            ? `${count} changes available. Tick the rows you want to save. ${unmapped} rows have no unique VEMS subject mapping.`
+            : `No changes can be saved from this PDF. Matching assignments may already be up to date. ${unmapped} rows have no unique VEMS subject mapping.`;
         apply.disabled = true;
     }
 
