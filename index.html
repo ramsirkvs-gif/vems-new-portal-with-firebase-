@@ -497,6 +497,17 @@
                     </div>
                 </div>
                 <!-- CENTRAL FACULTY SENIORITY -->
+                <details class="border-t pt-6" id="faculty-pdf-update">
+                    <summary class="cursor-pointer text-sm font-bold text-indigo-900">Update from a faculty PDF</summary>
+                    <div class="mt-3 space-y-3 text-sm">
+                        <p>Upload the supplied 2026–27 master timetable or CT/Co-CT PDF. Review the differences against the active session and select the rows to save.</p>
+                        <label class="block font-semibold">Faculty PDF <input id="faculty-pdf-file" type="file" accept=".pdf,application/pdf" class="block w-full rounded border p-2"></label>
+                        <p id="faculty-pdf-status" role="status" aria-live="polite"></p>
+                        <div id="faculty-pdf-review" class="max-h-96 space-y-2 overflow-auto"></div>
+                        <button id="faculty-pdf-apply" type="button" disabled class="rounded bg-indigo-700 px-4 py-2 font-semibold text-white disabled:opacity-50">Save selected changes</button>
+                    </div>
+                </details>
+
                 <details id="faculty-order-manager" class="border-t pt-6">
                     <summary class="cursor-pointer rounded-xl border border-violet-200 bg-violet-50 p-4 font-bold text-violet-950">↕️ Arrange Faculty by Seniority</summary>
                     <div class="mt-3 space-y-3 rounded-xl border border-violet-200 bg-white p-4">
@@ -4831,5 +4842,6 @@
     </script>
     <script src="evaluation-planning.js?v=20261117-core-team"></script>
     <script src="app-sync.js?v=20261117-evaluation-access"></script>
+    <script src="faculty-pdf-update.js" defer></script>
 </body>
 </html>
