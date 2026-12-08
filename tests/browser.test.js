@@ -987,6 +987,22 @@ async function main() {
         const quickRoomId=await a.locator('#seating-room-quick-select option').nth(1).getAttribute('value');
         await a.locator('#seating-room-quick-select').selectOption(quickRoomId);
         assert.equal(await a.locator('[data-seating-room-id]').count(),1,'the room dropdown must directly show only the concerned room seating chart');
+        const hallViews=await a.evaluate(async()=>{
+            const room={id:'hall',name:'MP Hall',rows:1,desksPerRow:2};
+            const plan={rooms:[room],assignments:[]};
+            return {
+                desk:seatingDeskDiagrams(plan),
+                print:printableRoomSeating(room,plan),
+                attendance:sensitiveAttendanceFlightHtml({room,assignments:[]},new Set(),room.id),
+                pdf:await seatingRoomPdfBlob(plan,room.id,'PB-2','2026-11-01').text()
+            };
+        });
+        for(const view of [hallViews.desk,hallViews.print,hallViews.attendance]){
+            assert.match(view,/PRIMARY SIDE[\s\S]*RIVER SIDE/);
+            assert.match(view,/COLUMN 1 FROM RIVER SIDE/);
+            assert.doesNotMatch(view,/WINDOW SIDE|GATE \/ DOOR SIDE/);
+        }
+        assert.match(hallViews.pdf,/Columns counted from RIVER SIDE toward PRIMARY SIDE/);
         assert.equal(await a.evaluate(async()=>{const{exam,plan,roomId}=selectedSeatingRoomContext(),blob=seatingRoomPdfBlob(plan,roomId,exam.title,selectedSeatingDate);return blob?.type==='application/pdf'&&new TextDecoder().decode((await blob.arrayBuffer()).slice(0,4))==='%PDF';}),true,'the selected examination room must produce a real shareable PDF');
         await a.evaluate(()=>switchPreExamSubTab('invigilation'));
         assert.match(await a.getByRole('alert').filter({hasText:/Latest Seating Arrangement/}).innerText(),/not saved[\s\S]*exact saved arrangement/,'Invigilation must block stale room data while a newer Seating arrangement is still unsaved');
