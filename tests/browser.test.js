@@ -1089,7 +1089,8 @@ async function main() {
         assert.match(await publicAdmitBody.innerText(),/ADMIT CARD[\s\S]*EXAMINATION SCHEDULE AND DAYWISE SEATING LOCATION[\s\S]*SCIENCE[\s\S]*Examination Room 10-A/,'the public result must open the same official A4 Admit Card PDF view');
         assert.match(await publicAdmitBody.innerText(),/REPORTING TIME IS EARLIER[\s\S]*REPORTING[\s\S]*QP READING[\s\S]*EXAM START[\s\S]*Reporting[\s\S]*QP Reading[\s\S]*Exam Time/,'reporting, QP-reading and examination times must remain prominent in the public PDF');
         assert.match(await publicAdmitBody.innerText(),/KEEP WITH YOU[\s\S]*VIDYALAYA ID CARD/,'the Admit Card must prominently remind the candidate to carry the Vidyalaya ID card');
-        assert.match(await publicAdmitBody.innerText(),/VERIFICATION ID[\s\S]*Examination Room & Seat[\s\S]*Examination Room 10-A[\s\S]*Column \d+ from Gate Side · Desk \d+/);
+        assert.match(await publicAdmitBody.innerText(),/ROLL NO\.[\s\S]*Examination Room & Seat[\s\S]*Examination Room 10-A[\s\S]*Column \d+ from Gate Side · Desk \d+/);
+        assert.doesNotMatch(await publicAdmitBody.innerText(),/VERIFICATION ID|ADMIT CARD NO\.|\bVEMS\b/);
         const admitLocations=await a.evaluate(()=>[
             admitCardSeatLocationHtml({room:'MP Hall',column:1,desk:4}),
             admitCardSeatLocationHtml({room:'MP Hall',column:'—',desk:141}),
