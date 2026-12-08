@@ -16,7 +16,7 @@ const initialExam = { id: 100, title: 'Existing Exam', fromDate: '2026-11-01', t
             repTime: '08:00', readTime: '08:15', startTime: '08:30', overTime: '11:30' }
     ] }] };
 let data = { roles: { principal1: 'principal', principal2: 'principal', secondary: 'sec-ic', primary: 'pri-ic' },
-    sectionConfigs: { '10-A': ['SCIENCE'] }, teachers: {}, classTeacherAssignments: { __ctCoCt2026Seeded: { version: 3, seededAt: 'test' } }, circularSettings: { finalFacultyRoster2026Seeded: { version: 3, seededAt: 'test' } }, archivedExams: [initialExam] };
+    sectionConfigs: { '10-A': ['SCIENCE'] }, teachers: {}, classTeacherAssignments: { __ctCoCt2026Seeded: { version: 3, seededAt: 'test' } }, circularSettings: { finalFacultyRoster2026Seeded: { version: 4, seededAt: 'test' } }, archivedExams: [initialExam] };
 const accounts = {
     'principal1@example.test': 'principal1', 'principal2@example.test': 'principal2',
     'secondary@example.test': 'secondary', 'primary@example.test': 'primary', 'unassigned@example.test': 'unassigned'
@@ -1699,6 +1699,28 @@ async function main() {
         assert.match(await secondary.locator('#sync-status').textContent(), /Last save confirmed/);
         console.log('PASS: status distinguishes pending work from a server-confirmed save');
 
+        const rosterUpdate=await a.evaluate(async()=>{
+            const updated={id:'existing-nagendra',name:'MR. NAGENDRA RAI',desig:'PGT-Chemistry',allotments:[{cls:'12',sec:'A',subject:'CHEMISTRY'}]};
+            const vacancy={id:'test-chemistry-vacant',name:'PGT-Chemistry-Vacant',desig:'PGT-Chemistry',allotments:[]};
+            teachers=[...teachers,updated,vacancy];
+            circularSettings={...circularSettings,finalFacultyRoster2026Seeded:{version:3}};
+            await saveData(['teachers','circularSettings']);
+            await seedFinalFacultyRosterOnce();
+            await seedFinalFacultyRosterOnce();
+            const options=new DOMParser().parseFromString(`<select>${invigilationFacultyOptions()}</select>`,'text/html');
+            return {
+                version:sharedStore.view('circularSettings').finalFacultyRoster2026Seeded.version,
+                roster:teachers.filter(teacher=>newFacultyRoster2026.some(entry=>finalFacultyNameKey(entry.name)===finalFacultyNameKey(teacher.name))),
+                options:[...options.querySelectorAll('option')].map(option=>option.textContent)
+            };
+        });
+        assert.equal(rosterUpdate.version,4);
+        assert.equal(rosterUpdate.roster.length,4);
+        assert.equal(rosterUpdate.roster.find(teacher=>teacher.id==='existing-nagendra').allotments[0].subject,'CHEMISTRY');
+        for(const name of ['NAGENDRA RAI','AMAL MANDAL','TAKEN LUCHI','POKLI KAYI']){
+            assert.equal(rosterUpdate.options.filter(text=>text.includes(name)).length,1);
+        }
+        assert.equal(rosterUpdate.options.some(text=>text.includes('PGT-Chemistry-Vacant')),false);
         data.roles.secondary = null;
         await Promise.all(subscriptions.filter(s => s.page === secondary && s.path === 'roles/secondary').map(s =>
             secondary.evaluate(id => window.testDeliver(id, null), s.id)));
