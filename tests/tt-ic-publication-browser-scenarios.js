@@ -50,6 +50,72 @@ module.exports=async function(staff,visitor){
     assert.equal(await staff.evaluate(()=>timetableMorningChanges(904,'2026-11-10').rows.length),0);
     await panel.getByRole('button',{name:'Stop Publishing This Date',exact:true}).click();await visitor.waitForFunction(()=>Object.keys(visiblePortalBoards().ttIcReports.days).length===1);assert.equal(await visitor.locator('#public-tt-ic-report-date').inputValue(),'2026-11-09');
     await staff.locator('select[aria-label="TT IC report date"]').selectOption('2026-11-09');await panel.getByRole('button',{name:'Stop Publishing This Date',exact:true}).click();await visitor.waitForFunction(()=>!visiblePortalBoards().ttIcReports);
-    assert.match(await visitor.locator('#public-fixed-display-slot-8').innerText(),/Not published yet/);
+    await visitor.locator('#public-fixed-display-slot-8').waitFor({state:'hidden'});
+    await staff.evaluate(async()=>{
+        const exam=archivedExams.find(item=>String(item.id)==='904');
+        selectedDuringExamDate='2026-11-09';
+        duringExamStep=5;
+        if(!renderDuringExamOperations(exam).includes('Mini room baggage slip'))throw Error('Stage 2 did not render the bag slip without saved inventory');
+        publicPortalBoards={
+            ...publicPortalBoards,
+            ttIcReports:{examId:904,examTitle:exam.title,days:{'2026-11-09':{},'2026-11-10':{}}},
+            dateSheet:{examId:904,rows:[{subject:'ENGLISH'}]},
+            liveDuty:{examId:905,days:{'2026-11-12':{date:'2026-11-12'}}},
+            rollDirectory:{sections:{'12-E':[{cls:'12',section:'E',name:'Candidate',roll:'1201'}]}},
+            studentSubjectDirectory:{rows:[{cls:'12',section:'E',name:'Candidate',subjects:['ENGLISH']}]},
+            qpSetterCirculars:{904:{examId:904,examTitle:exam.title},905:{examId:905,examTitle:'New Exam'}}
+        };
+        if(!await saveData(['publicPortalBoards']))throw Error('Publication fixture save failed');
+        renderExamCreatorModule=()=>document.getElementById('tt-public-test-workspace').innerHTML=renderSelectedVaultOverview();
+        renderExamCreatorModule();
+    });
+    await visitor.waitForFunction(()=>visiblePortalBoards().ttIcReports?.examId===904);
+    const withdrawal=await staff.evaluate(async()=>{
+        const messages=[],oldAlert=window.alert,oldConfirm=window.confirm;
+        window.alert=message=>messages.push(message);
+        window.confirm=()=>true;
+        try{return {saved:await stopVaultPublications(904),messages,status:document.getElementById('sync-error')?.textContent};}
+        finally{window.alert=oldAlert;window.confirm=oldConfirm;}
+    });
+    assert.equal(withdrawal.saved,true,JSON.stringify(withdrawal));
+    await visitor.waitForFunction(()=>!visiblePortalBoards().ttIcReports && !visiblePortalBoards().dateSheet);
+    const records=await visitor.evaluate(()=>visiblePortalBoards());
+    assert.equal(records.liveDuty.examId,905);
+    assert.deepEqual(Object.keys(records.qpSetterCirculars),['905']);
+    assert.equal(records.rollDirectory.sections['12-E'][0].roll,'1201');
+    assert.deepEqual(records.studentSubjectDirectory.rows[0].subjects,['ENGLISH']);
+    assert.equal(await staff.evaluate(()=>archivedExams[0].datesheetSnapshot.length),2);
+    assert.equal(await staff.getByRole('button',{name:'Stop Publishing This Vault',exact:true}).count(),0);
+    await visitor.evaluate(()=>{
+        const old={examId:904,examTitle:'Preboard-1 + XI Half yearly Nov-2026'};
+        publicVisiblePortalBoards={
+            ...publicVisiblePortalBoards,
+            ttIcReports:{...old,days:{'2026-11-21':{}}},
+            examDayFlow:{examId:904,days:{'2026-11-21':{attendanceEnabled:true}}},
+            examDayAttendance:{examId:904,html:'Old roomwise report'},
+            examDayAttendanceClasswise:{examId:904,html:'Old classwise report'},
+            qpSetterCirculars:{904:{examId:904},905:{examId:905}}
+        };
+        renderPublicPortalBoards();
+    });
+    const nextVault=await visitor.evaluate(()=>visiblePortalBoards());
+    for(const key of ['ttIcReports','examDayFlow','examDayAttendance','examDayAttendanceClasswise'])assert.equal(nextVault[key],undefined);
+    assert.deepEqual(Object.keys(nextVault.qpSetterCirculars),['905']);
+    assert.equal(nextVault.liveDuty.examId,905);
+    assert.equal(nextVault.rollDirectory.sections['12-E'][0].roll,'1201');
+    await visitor.locator('#public-fixed-display-slot-8').waitFor({state:'hidden'});
+    for(const slot of [8,9,10,11,12,13,14]){
+        await visitor.locator('#public-fixed-display-slot-'+slot).waitFor({state:'hidden'});
+    }
+    assert.equal(await visitor.locator('#public-fixed-display-slot-1-A').count(),0);
+    assert.equal(await visitor.locator('#public-fixed-display-slot-5').isVisible(),true);
+    assert.equal(await visitor.evaluate(()=>{
+        const previous=publicPortalBoards;
+        try{
+            publicPortalBoards=publicVisiblePortalBoards;
+            return monitoringPublicationConflict(905,'2026-11-12');
+        }finally{publicPortalBoards=previous;}
+    }),null);
+    console.log('PASS: Stage 2 opens without saved room inventory and vault withdrawal preserves shared directories and other exams');
     console.log('PASS: TT IC report publishes from inside the planner to numbered public slot 8, updates explicitly, shares a public PDF, preserves multiple dates and stops one date at a time');
 };

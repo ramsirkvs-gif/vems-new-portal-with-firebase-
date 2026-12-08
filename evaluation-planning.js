@@ -226,14 +226,6 @@ async function persistEvaluationPlanningPublication(board) {
     }
     if (!ok) alert('Publication change was not saved. Check the connection and retry.');
 }
-function renderPublicEvaluationPlanning(boards) {
-    const host = document.querySelector('#area-public-display > div'); if (!host) return;
-    let mount = document.getElementById('public-evaluation-planning-section');
-    if (!mount) { mount = document.createElement('section'); mount.id = 'public-evaluation-planning-section'; mount.className = 'hidden rounded-xl border bg-white p-4 space-y-3'; host.appendChild(mount); }
-    const board = boards.evaluationPlanning, rows = publicRecordRows(board?.rows);
-    mount.classList.toggle('hidden', !rows.length);
-    mount.innerHTML = rows.length ? `<h3 class="font-bold text-indigo-950">Pre-Samagam Evaluation &amp; Checking Plan</h3><div class="flex flex-wrap gap-2"><button onclick="previewEvaluationPlanningPdf()" class="public-export-button rounded bg-indigo-700 px-4 py-2 font-bold text-white">PDF / Print Plan</button><button onclick="shareEvaluationPlanningPdf()" class="public-export-button rounded bg-emerald-700 px-4 py-2 font-bold text-white">Share PDF to WhatsApp</button></div><p class="text-sm">${escapeHtml(board.examTitle)} · Published ${escapeHtml(new Date(board.publishedAt).toLocaleString('en-IN'))}</p>${evaluationPlanningTable(rows, false, board.reviewed === true, true)}` : '';
-}
 function evaluationPlanningPdfBlob(staff = false) {
     let board;
     if (staff) {
