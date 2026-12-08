@@ -11,7 +11,7 @@ module.exports = async ({ a, b, pageFor, login, setDenyWrites }) => {
     await a.locator('#tab-btn-evaluation-planning').click();
     await area.waitFor({ state: 'visible' });
     assert.equal(await area.locator('tbody tr').count(), 2);
-    assert.match(await area.innerText(), /6 Primary faculty available/);
+    assert.match(await area.innerText(), /28 Primary faculty available/);
     assert.match(await area.innerText(), /Evaluator A/);
     assert.match(await area.innerText(), /Evaluator B/);
     const matchingOptions = await area.locator('[data-planning-field="matcherId"]').first().locator('option').evaluateAll(options => options.map(option => option.value).filter(Boolean));
@@ -84,7 +84,7 @@ module.exports = async ({ a, b, pageFor, login, setDenyWrites }) => {
         assert.equal(await ic.locator('#area-principal').isVisible(), false);
         const checker = icArea.locator('[data-planning-field="checkerId"]').first();
         assert.equal(await checker.isEnabled(), true, `${role} can use the teacher dropdown in master view`);
-        assert.equal(await checker.locator('optgroup[label="Primary wing"] option').count(), 6);
+        assert.equal(await checker.locator('optgroup[label="Primary wing"] option').count(), 28);
         assert.equal(await checker.locator('optgroup[label="Portal faculty"] option').count(), 2);
         assert.equal(await icArea.getByRole('button', { name: 'Mark Reviewed by Principal', exact: true }).isDisabled(), true);
         await checker.selectOption(primaryId);
