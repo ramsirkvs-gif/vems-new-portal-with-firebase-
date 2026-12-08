@@ -887,7 +887,7 @@ async function main() {
         assert.match(await a.locator('#seating-room-layout').innerText(),/2\. Select rooms and enter the room layout/);
         assert.equal(await a.locator('#seating-add-classroom').count(),0,'mapped-room formulas and dropdowns must be removed');
         assert.equal(await a.getByRole('button',{name:/Add Open Area|Add Selected Room/}).count(),0,'special room commands must be removed');
-        assert.equal(await a.evaluate(() => examActions.includes('createManualSeatingRoomDraft')||examActions.includes('createMappedSeatingRoomDraft')),false,'room creation is a local draft action and must not be blocked by the Firebase write guard');
+        assert.equal(await a.evaluate(() => examActions.includes('createManualSeatingRoomDraft')||examActions.includes('addAvailableSeatingRoom')),false,'room creation is a local draft action and must not be blocked by the Firebase write guard');
         const classroomCard=a.locator('.seating-room-card').first();
         assert.equal(await classroomCard.locator('.seating-room-name').inputValue(),'Examination Room 10-A','a examination room appearing in the selected exam date must be displayed by default');
         assert.equal(await a.evaluate(()=>examinationRoomName('Classroom 10-B')),'Examination Room 10-B','legacy saved Classroom names must migrate without changing room identity');
@@ -915,6 +915,7 @@ async function main() {
         assert.equal(await a.locator('.seating-room-card').count(),2,'Add Room must create a room even when the optional name field is blank');
         assert.equal(await a.locator('.seating-room-card').last().locator('.seating-room-name').inputValue(),'New Room 1');
         await a.locator('.seating-room-card').last().locator('.seating-room-name').fill('Library Annex');
+        await a.locator('.seating-room-card').last().locator('.seating-room-extra').fill('2');
         await classroomCard.getByRole('button',{name:'Remove',exact:true}).click();
         await a.getByRole('button',{name:/Save Room Layout/}).click();
         await a.getByRole('button',{name:/Edit Room Layout/}).waitFor();
@@ -929,15 +930,20 @@ async function main() {
             return dayOne.id;
         });
         assert.equal(await a.locator('.seating-room-card').count(),0,'saved custom rooms must be selectable without being added automatically');
-        await a.selectOption('#seating-remaining-room',{label:'Library Annex'});
-        await a.getByRole('button',{name:'+ Add Available Room',exact:true}).click();
+        assert.equal(await a.locator('#seating-remaining-room option').count(),1,'only classrooms with exam candidates may appear here');
+        await a.selectOption('#seating-saved-room',{label:'Library Annex'});
+        await a.getByRole('button',{name:'+ Add Saved Room',exact:true}).click();
         const reusableRoom=a.locator('.seating-room-card');
         assert.equal(await reusableRoom.getAttribute('data-room-id'),libraryId);
-        assert.equal(await reusableRoom.locator('.seating-room-extra').inputValue(),'0','day-specific extra desks must not carry over');
+        assert.equal(await reusableRoom.locator('.seating-room-extra').inputValue(),'2','saved custom rooms must start with their full saved capacity');
+        await reusableRoom.locator('.seating-room-extra').fill('1');
         await reusableRoom.locator('.seating-room-columns').fill('9');
         await a.getByRole('button',{name:/Save Room Layout/}).click();
         await a.getByRole('button',{name:/Edit Room Layout/}).waitFor();
-        assert.deepEqual(await a.evaluate(()=>['2026-11-01','2026-11-02'].map(date=>savedSeatingLayoutRooms('100|'+date)[0].desksPerRow)),[4,9]);
+        assert.deepEqual(await a.evaluate(()=>['2026-11-01','2026-11-02'].map(date=>{
+            const room=savedSeatingLayoutRooms('100|'+date)[0];
+            return [room.desksPerRow,room.extraDesks];
+        })),[[4,2],[9,1]]);
         await a.evaluate(()=>{
             const exam=archivedExams.find(item=>item.id===100);
             exam.datesheetSnapshot=exam.datesheetSnapshot.filter(day=>day.id!==90);
@@ -947,6 +953,7 @@ async function main() {
         await a.waitForFunction(()=>suggestedSeatingPlan?.plan.rooms.length===1 && suggestedSeatingPlan.plan.rooms[0].name==='Library Annex');
         await a.getByRole('button',{name:/Edit Room Layout/}).click();
         assert.equal(await a.locator('.seating-room-card').count(),1,'reopening the editor must not restore the removed default room');
+        assert.deepEqual(await a.locator('#seating-remaining-room option').evaluateAll(options=>options.map(option=>option.value)),['','10-A']);
         await a.selectOption('#seating-remaining-room','10-A');
         await a.getByRole('button',{name:'+ Add Available Room',exact:true}).click();
         const restoredRoom=a.locator('.seating-room-card[data-room-id="classroom-10-A"]');

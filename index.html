@@ -3435,32 +3435,35 @@
         function defaultSeatingRoomsForDate(exam,date){return seatingExamineeStore(exam,date,null).map(item=>({id:`classroom-${item.key}`,name:`Examination Room ${item.key}`,classSection:item.key,type:'classroom',rows:5,desksPerRow:4}));}
         function seatingRoomLayoutDraft(){const key=seatingLayoutKey();if(!seatingRoomLayoutDrafts[key])seatingRoomLayoutDrafts[key]=savedSeatingLayoutRooms(key);return seatingRoomLayoutDrafts[key];}
         function createManualSeatingRoomDraft(){const input=document.getElementById('seating-custom-room-name'),rooms=seatingRoomLayoutDraft(),entered=input?.value.trim(),nextNumber=rooms.filter(room=>/^New Room( \d+)?$/i.test(room.name)).length+1,name=entered||`New Room ${nextNumber}`,duplicate=rooms.find(room=>room.name.trim().toLowerCase()===name.toLowerCase());if(duplicate){alert('This room is already in the layout. Enter another name or click Add Room with the name box empty.');input?.focus();return;}const id=`room-${newRecordId()}`;editingSeatingRoomLayout=true;rooms.push({id,name,type:'custom',rows:5,desksPerRow:4});renderExamCreatorModule();setTimeout(()=>{const cards=document.querySelectorAll('.seating-room-card'),card=cards[cards.length-1];card?.scrollIntoView({behavior:'smooth',block:'center'});card?.classList.add('ring-4','ring-emerald-300');card?.querySelector('.seating-room-name')?.select();setTimeout(()=>card?.classList.remove('ring-4','ring-emerald-300'),1600);},60);}
-        function availableSeatingRoomOptions(selectedRooms){
+        function availableSeatingRooms(exam,date,selectedRooms){
             const usedIds=new Set(selectedRooms.map(room=>String(room.id)));
             const usedNames=new Set(selectedRooms.map(room=>examinationRoomName(room.name).toLowerCase()));
             const usedSections=new Set(selectedRooms.map(room=>room.classSection).filter(Boolean));
-            const options=Object.keys(sectionConfigs).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})).flatMap(key=>{
-                const name=`Examination Room ${key}`;
-                return usedSections.has(key)||usedNames.has(name.toLowerCase())?[]:[{value:key,name}];
-            });
+            const classrooms=defaultSeatingRoomsForDate(exam,date).filter(room=>
+                !usedIds.has(room.id)&&!usedSections.has(room.classSection)&&!usedNames.has(room.name.toLowerCase()));
+            const knownNames=new Set([...usedNames,...classrooms.map(room=>room.name.toLowerCase())]);
+            const custom=[];
             for(const room of Object.values(seatingRooms)){
                 if(!room?.id||room.type==='classroom'||room.classSection||usedIds.has(String(room.id)))continue;
                 const name=examinationRoomName(room.name),nameKey=name.toLowerCase();
-                if(!name||usedNames.has(nameKey)||options.some(option=>option.name.toLowerCase()===nameKey))continue;
-                options.push({value:`saved:${room.id}`,name});
+                if(!name||knownNames.has(nameKey))continue;
+                knownNames.add(nameKey);
+                custom.push({...room,name});
             }
-            return options;
+            custom.sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
+            return{classrooms,custom};
         }
-        function createMappedSeatingRoomDraft(){
-            const select=document.getElementById('seating-remaining-room'),key=select?.value,rooms=seatingRoomLayoutDraft();
-            if(!availableSeatingRoomOptions(rooms).some(option=>option.value===key)){select?.focus();return;}
-            if(key.startsWith('saved:')){
-                const room=Object.values(seatingRooms).find(item=>String(item?.id)===key.slice(6));
-                const dayConfig=room.layoutConfigs?.[seatingLayoutKey()];
-                rooms.push({...cloneData(room),extraDesks:0,...cloneData(dayConfig||{}),id:room.id});
-            }else{
-                rooms.push({id:`classroom-${key}`,name:`Examination Room ${key}`,classSection:key,type:'classroom',rows:5,desksPerRow:4});
-            }
+        function addAvailableSeatingRoom(useSavedRoom=false){
+            const select=document.getElementById(useSavedRoom?'seating-saved-room':'seating-remaining-room');
+            const rooms=seatingRoomLayoutDraft(),exam=archivedExams.find(item=>String(item.id)===String(selectedPreExamVaultId));
+            if(!exam)return;
+            const choices=availableSeatingRooms(exam,selectedSeatingDate,rooms);
+            const room=useSavedRoom
+                ?choices.custom.find(item=>String(item.id)===select?.value)
+                :choices.classrooms.find(item=>item.classSection===select?.value);
+            if(!room){select?.focus();return;}
+            const dayConfig=room.layoutConfigs?.[seatingLayoutKey()];
+            rooms.push({...cloneData(room),...cloneData(dayConfig||{}),id:room.id});
             editingSeatingRoomLayout=true;
             renderExamCreatorModule();
             setTimeout(()=>{
@@ -3613,9 +3616,34 @@
                 seatingRoomLayoutDrafts[layoutKey]=savedRooms.length?savedRooms:defaultSeatingRoomsForDate(exam,selectedDate);
             }
             const selectedRooms=editingSeatingRoomLayout?seatingRoomLayoutDrafts[layoutKey]:savedRooms;
-            const availableRooms=editingSeatingRoomLayout?availableSeatingRoomOptions(selectedRooms):[];
+            const roomChoices=editingSeatingRoomLayout?availableSeatingRooms(exam,selectedDate,selectedRooms):null;
             const roomCards=selectedRooms.map(room=>{const columns=Math.max(1,Number(room.desksPerRow)||4),desks=Math.max(1,Number(room.rows)||5),extra=Math.max(0,Number(room.extraDesks)||0),locked=!editingSeatingRoomLayout;return`<article class="seating-room-card rounded-xl border bg-white p-3" data-room-id="${escapeHtml(room.id)}"><div class="mb-3 flex items-center justify-between gap-2">${locked?`<b class="text-sm text-indigo-950">${escapeHtml(examinationRoomName(room.name))}</b>`:`<input class="seating-room-name min-w-0 flex-1 rounded border border-indigo-200 p-1.5 text-sm font-bold text-indigo-950" value="${escapeHtml(examinationRoomName(room.name))}" aria-label="Room name" oninput="updateSeatingRoomDraft(this)">`} ${locked?'':`<button type="button" onclick="removeSeatingRoomFromLayout('${escapeHtml(room.id)}')" class="rounded bg-red-50 px-2 py-1 text-[10px] font-bold text-red-700">Remove</button>`}</div><div class="grid grid-cols-3 gap-2"><label class="text-[9px] font-bold text-slate-500">COLUMNS<input class="seating-room-columns mt-1 w-full rounded border p-2 text-sm" type="number" min="1" step="1" value="${columns}" ${locked?'disabled':''} oninput="updateSeatingRoomDraft(this)"></label><label class="text-[9px] font-bold text-slate-500">DESKS / ROW<input class="seating-room-desks mt-1 w-full rounded border p-2 text-sm" type="number" min="1" step="1" value="${desks}" ${locked?'disabled':''} oninput="updateSeatingRoomDraft(this)"></label><label class="text-[9px] font-bold text-amber-700">EXTRA DUAL DESKS · THIS DAY ONLY<input class="seating-room-extra mt-1 w-full rounded border border-amber-300 bg-amber-50 p-2 text-sm" type="number" min="0" max="50" step="1" value="${extra}" ${locked?'disabled':''} oninput="updateSeatingRoomDraft(this)"></label></div><div class="seating-room-capacity mt-2 text-[10px] text-slate-500">${columns*desks} regular + ${extra} extra = ${columns*desks+extra} desks · ${(columns*desks+extra)*2} seating</div></article>`;}).join('');
-            const addControl=editingSeatingRoomLayout?`<div class="mb-4 grid gap-3 rounded-xl border border-indigo-200 bg-indigo-50 p-3 lg:grid-cols-2"><div class="flex flex-wrap items-end gap-2"><label class="min-w-56 flex-1 text-[10px] font-bold text-indigo-950">AVAILABLE EXAMINATION ROOMS<select id="seating-remaining-room" class="mt-1 w-full rounded border bg-white p-2 text-xs" ${availableRooms.length?'':'disabled'}><option value="">${availableRooms.length?'Select available examination room…':'All available examination rooms added'}</option>${availableRooms.map(room=>`<option value="${escapeHtml(room.value)}">${escapeHtml(room.name)}</option>`).join('')}</select></label><button type="button" onclick="createMappedSeatingRoomDraft()" class="rounded bg-emerald-700 px-4 py-2 text-xs font-bold text-white" ${availableRooms.length?'':'disabled'}>+ Add Available Room</button></div><div class="flex flex-wrap items-end gap-2"><label class="min-w-56 flex-1 text-[10px] font-bold text-indigo-950">OTHER ROOM NAME<input id="seating-custom-room-name" class="mt-1 w-full rounded border bg-white p-2 text-xs" placeholder="Optional name — blank creates New Room" onkeydown="if(event.key==='Enter'){event.preventDefault();createManualSeatingRoomDraft()}"></label><button type="button" onclick="createManualSeatingRoomDraft()" class="rounded bg-indigo-700 px-4 py-2 text-xs font-bold text-white">+ Add Room</button></div></div>`:'';
+            const addControl=roomChoices?`<div class="mb-4 grid gap-3 rounded-xl border border-indigo-200 bg-indigo-50 p-3 xl:grid-cols-3">
+                <div class="flex flex-wrap items-end gap-2">
+                    <label class="min-w-0 flex-1 text-[10px] font-bold text-indigo-950">AVAILABLE EXAMINATION ROOMS
+                        <select id="seating-remaining-room" class="mt-1 w-full rounded border bg-white p-2 text-xs" ${roomChoices.classrooms.length?'':'disabled'}>
+                            <option value="">${roomChoices.classrooms.length?'Select a classroom for this exam day…':'No remaining classrooms for this exam day'}</option>
+                            ${roomChoices.classrooms.map(room=>`<option value="${escapeHtml(room.classSection)}">${escapeHtml(room.name)}</option>`).join('')}
+                        </select>
+                    </label>
+                    <button type="button" onclick="addAvailableSeatingRoom()" class="rounded bg-emerald-700 px-3 py-2 text-xs font-bold text-white" ${roomChoices.classrooms.length?'':'disabled'}>+ Add Available Room</button>
+                </div>
+                <div class="flex flex-wrap items-end gap-2">
+                    <label class="min-w-0 flex-1 text-[10px] font-bold text-indigo-950">SAVED HALLS &amp; OTHER ROOMS
+                        <select id="seating-saved-room" class="mt-1 w-full rounded border bg-white p-2 text-xs" ${roomChoices.custom.length?'':'disabled'}>
+                            <option value="">${roomChoices.custom.length?'Select a room with saved capacity…':'No other saved rooms available'}</option>
+                            ${roomChoices.custom.map(room=>`<option value="${escapeHtml(String(room.id))}">${escapeHtml(room.name)}</option>`).join('')}
+                        </select>
+                    </label>
+                    <button type="button" onclick="addAvailableSeatingRoom(true)" class="rounded bg-emerald-700 px-3 py-2 text-xs font-bold text-white" ${roomChoices.custom.length?'':'disabled'}>+ Add Saved Room</button>
+                </div>
+                <div class="flex flex-wrap items-end gap-2">
+                    <label class="min-w-0 flex-1 text-[10px] font-bold text-indigo-950">OTHER ROOM NAME
+                        <input id="seating-custom-room-name" class="mt-1 w-full rounded border bg-white p-2 text-xs" placeholder="Optional name — blank creates New Room" onkeydown="if(event.key==='Enter'){event.preventDefault();createManualSeatingRoomDraft()}">
+                    </label>
+                    <button type="button" onclick="createManualSeatingRoomDraft()" class="rounded bg-indigo-700 px-3 py-2 text-xs font-bold text-white">+ Add Room</button>
+                </div>
+            </div>`:'';
             const layoutAction=editingSeatingRoomLayout?`<div class="mt-4 flex justify-end"><button type="button" onclick="saveSeatingRoomLayout(this)" class="rounded bg-blue-700 px-5 py-2.5 text-sm font-extrabold text-white">💾 Save Room Layout</button></div>`:`<div id="updated-layout-seating-actions" style="position:sticky;bottom:.5rem;z-index:20" class="sticky bottom-2 z-20 mt-4 flex flex-wrap items-center justify-end gap-2 rounded-xl border-2 border-emerald-300 bg-emerald-50/95 p-3 shadow-xl backdrop-blur"><div class="mr-auto"><span class="text-[10px] font-extrabold text-emerald-900">ROOM LAYOUT SAVED · GENERATE AGAIN AFTER EVERY LAYOUT UPDATE</span><p class="mt-1 text-[9px] font-bold text-amber-800">To remove the final room (for example 12-C), add the extra desk to an earlier occupied room (for example 12-B), then generate again.</p></div><button type="button" onclick="editSeatingRoomLayout()" class="rounded bg-indigo-700 px-5 py-2.5 text-sm font-extrabold text-white">✏️ Edit Room Layout</button><button id="seating-generate-button" type="button" onclick="event.preventDefault();startAutomaticReseatingReview()" class="rounded bg-emerald-700 px-5 py-2.5 text-sm font-extrabold text-white">⚡ Generate New Automatic Seating as per Updated Layout</button><div id="seating-generation-status" class="w-full rounded bg-white/80 p-2 text-[10px] font-bold text-emerald-800">Ready to generate a fresh review preview from the saved layout.</div></div>`;
             const seatingResult=activePlan?`<section id="generated-seating-result" class="scroll-mt-24 rounded-xl border-2 border-emerald-200 bg-white p-4"><div class="mb-4 flex flex-wrap items-center justify-between gap-2"><div><h4 class="font-extrabold text-indigo-950">🪑 3. Automatic Seating Arrangement</h4>${currentSuggestion?'<div class="mb-2 inline-block rounded bg-amber-500 px-3 py-1 text-[10px] font-extrabold text-amber-950">NEW RESEATING PREVIEW · NOT YET ACCEPTED</div>':''}<p class="text-[10px] text-slate-500">${currentSuggestion?'Review the new room distribution created from the updated room layout. Are you satisfied with this seating? Accept it only after checking the last occupied room.':'Saved seating arrangement for this examination date.'}</p></div><div class="flex gap-2">${currentSuggestion?`<button type="button" onclick="discardSimpleSeatingSuggestion()" class="rounded bg-slate-200 px-3 py-2 text-xs font-bold text-slate-700">Discard</button><button type="button" onclick="approveSuggestedSeating()" class="rounded bg-emerald-700 px-4 py-2 text-xs font-extrabold text-white">✓ Yes, Accept Seating &amp; Ready for Next Flow</button>`:'<span class="rounded bg-emerald-100 px-3 py-2 text-xs font-extrabold text-emerald-800">✓ Saved</span>'}</div></div>${seatingOccupancyReportHtml(exam,selectedDate,activePlan,!currentSuggestion&&!!savedPlan)}${seatingRoomQuickToolsHtml(activePlan)}<div class="space-y-5">${seatingDeskDiagrams(activePlan,selectedSeatingDiagramRoom)}</div></section>`:'';
             const seatingDayBelt=`<div id="seating-vault-days" class="flex gap-2 overflow-x-auto pb-2">${dates.map((date,index)=>{const saved=!!seatingPlanFor(exam.id,date),draft=String(suggestedSeatingPlan?.examId)===String(exam.id)&&suggestedSeatingPlan?.date===date,status=draft?' · Unsaved preview':saved?' ✓ Seating saved':' · Seating pending';return`<button type="button" data-workflow-date="${escapeHtml(date)}" onclick="selectSeatingDate(${jsArg(date)})" class="whitespace-nowrap rounded-lg border px-4 py-2 text-xs font-extrabold ${date===selectedDate?'border-indigo-900 bg-indigo-900 text-white':draft?'border-red-300 bg-red-50 text-red-800':saved?'border-emerald-300 bg-emerald-50 text-emerald-800':'border-amber-300 bg-amber-50 text-amber-800'}">Day ${index+1}${status}<small class="ml-1 font-normal">${escapeHtml(formatDateWithDay(date))}</small></button>`;}).join('')}</div>`;
