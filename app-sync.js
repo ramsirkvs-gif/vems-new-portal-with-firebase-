@@ -210,7 +210,11 @@ function synchronizeStudentWorkflow(inputNames,now){
         const days=cloneData(examDayFlowDays(flow));
         for(const [date,published] of Object.entries(days)){
             const day=duringExamDayRecord(flowExam,date),plan=seatingPlans[String(flowExam.id)]?.[date];
-            days[date]={...published,rooms:occupiedInvigilationRooms(flowExam).filter(item=>item.date===date).map(publicExamDayRoom),attendance:cloneData(day.attendance),attendanceSubmitted:cloneData(day.attendanceSubmitted),rosterRevision:day.rosterRevision||'',rosterWarning:plan?.rosterReview?.reason||''};
+            const attendanceDuties=new Map(Object.values(published.rooms||{}).filter(Boolean).map(item=>[String(item.room?.id),item.attendanceDuty]));
+            days[date]={...published,rooms:occupiedInvigilationRooms(flowExam).filter(item=>item.date===date).map(item=>{
+                const room=publicExamDayRoom(item),attendanceDuty=attendanceDuties.get(String(item.room.id));
+                return attendanceDuty?{...room,attendanceDuty}:room;
+            }),attendance:cloneData(day.attendance),attendanceSubmitted:cloneData(day.attendanceSubmitted),rosterRevision:day.rosterRevision||'',rosterWarning:plan?.rosterReview?.reason||''};
             if(plan?.rosterReview||!days[date].rooms.length)days[date].attendanceEnabled=false;
         }
         const selected=days[flow.date]||days[Object.keys(days).sort()[0]];assignBoard('examDayFlow',{...flow,...(selected||{}),days});

@@ -116,6 +116,45 @@ module.exports=async function(staff,visitor){
             return monitoringPublicationConflict(905,'2026-11-12');
         }finally{publicPortalBoards=previous;}
     }),null);
+    await staff.evaluate(async()=>{
+        const date='2026-11-09',plans=cloneData(seatingPlans),duties=cloneData(invigilationPlans);
+        Object.assign(plans['904'][date].rooms[0],{name:'MP Hall',attendancePin:'731'});
+        plans['904'][date].assignments[0].desk=1;
+        duties['904'][date].r1={invigilators:['tt1','tt2'],relieverId:'',reliefFrom:'',reliefTo:''};
+        await sharedStore.save('seatingPlans',plans);
+        await sharedStore.save('invigilationPlans',duties);
+        publicPortalBoards={...publicPortalBoards};
+        delete publicPortalBoards.liveDuty;
+        await persistExamDayPublicBoardKeys(['liveDuty']);
+        selectedInvigilationDate=date;
+        renderExamCreatorModule=()=>document.getElementById('tt-public-test-workspace').innerHTML=renderInvigilationOverview(archivedExams[0]);
+        editInvigilationDay(904,date);
+    });
+    await staff.getByLabel('Lead Invigilator').selectOption('tt1');
+    await staff.getByRole('checkbox',{name:'MRS. E.T. ZIRDO column 1',exact:true}).check();
+    assert.equal(await staff.getByRole('checkbox',{name:'MR. JENLAN MONYAK column 1',exact:true}).isDisabled(),true);
+    await staff.getByRole('checkbox',{name:'MR. JENLAN MONYAK column 2',exact:true}).check();
+    await staff.evaluate(()=>saveInvigilationPlan(904,'2026-11-09'));
+    const result=await staff.evaluate(()=>{
+        const exam=archivedExams[0],date='2026-11-09';
+        return {duty:invigilationDayPublication(exam,date).rooms[0].attendanceDuty,slip:new DOMParser().parseFromString(buildInventoryBagSlipHtml(exam,date,'r1',true),'text/html').body.textContent};
+    });
+    assert.equal(result.duty.lead,'MRS. E.T. ZIRDO');
+    assert.deepEqual(result.duty.members.map(member=>member.columns),[[1],[2]]);
+    assert.match(result.slip,/INVIGILATOR ATTENDANCE PIN731[\s\S]*Lead invigilator: MRS. E.T. ZIRDO[\s\S]*JENLAN MONYAK · Columns 2 from Primary Side/);
+    const pinPublication=await staff.evaluate(async()=>{
+        const messages=[],originalAlert=window.alert;
+        window.alert=message=>messages.push(message);
+        try{await toggleDuringAttendancePortal(904,'2026-11-09',true);}
+        finally{window.alert=originalAlert;}
+        return {messages,enabled:publicPortalBoards.examDayFlow?.days?.['2026-11-09']?.attendanceEnabled};
+    });
+    assert.equal(pinPublication.enabled,true,JSON.stringify(pinPublication));
+    const pinPanel=visitor.locator('#public-attendance-panel');
+    await pinPanel.getByText(/Lead invigilator: MRS. E.T. ZIRDO/).waitFor();
+    assert.match(await pinPanel.innerText(),/JENLAN MONYAK · Columns 2 from Primary Side/);
+    assert.doesNotMatch(await pinPanel.innerText(),/731/);
+    console.log('PASS: MP Hall lead and non-overlapping columns appear on the baggage slip and public PIN screen');
     console.log('PASS: Stage 2 opens without saved room inventory and vault withdrawal preserves shared directories and other exams');
     console.log('PASS: TT IC report publishes from inside the planner to numbered public slot 8, updates explicitly, shares a public PDF, preserves multiple dates and stops one date at a time');
 };
