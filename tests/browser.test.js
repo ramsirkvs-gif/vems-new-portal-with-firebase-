@@ -786,6 +786,30 @@ async function main() {
         assert.equal(await a.locator(`[id^="ms-received-"]`).isChecked(), true);
         await a.evaluate(() => switchPreExamSubTab('qp-printing'));
         assert.equal(await a.locator('select').last().isDisabled(), false);
+        const printBuffer=a.getByLabel('Extra copies for SCIENCE');
+        await printBuffer.fill('7');
+        await printBuffer.press('Tab');
+        await b.waitForFunction(key=>archivedExams.find(ex=>String(ex.id)==='100')?.printingBuffers?.[key]===7,trackerKey);
+        await a.getByLabel('Extra copies per QP').fill('3');
+        await a.getByRole('button',{name:'Apply to All QPs',exact:true}).click();
+        await b.waitForFunction(()=>archivedExams.find(ex=>String(ex.id)==='100')?.printingBufferCopies===3);
+        assert.equal(await printBuffer.inputValue(),'3');
+        const printCopies=await a.evaluate(()=>{
+            const exam=archivedExams.find(ex=>String(ex.id)==='100');
+            const oldOpen=window.open;
+            let html='';
+            window.open=()=>({document:{write:text=>{html=text;},close(){}}});
+            try{triggerQpDemandPrintReport();}finally{window.open=oldOpen;}
+            const documentCopy=new DOMParser().parseFromString(html,'text/html');
+            return {
+                manualOverrides:exam.printingBuffers,
+                printed:[...documentCopy.querySelectorAll('tbody tr')].map(row=>row.cells[5].textContent.trim()),
+                published:qpPrintingPublicationRows(exam)
+            };
+        });
+        assert.equal(printCopies.manualOverrides,undefined);
+        assert.ok(printCopies.printed.length>0&&printCopies.printed.every(value=>value==='+3'));
+        assert.ok(printCopies.published.length>0&&printCopies.published.every(row=>row.finalCopies===3));
         await a.evaluate(() => saveSubmissionDeadline('2026-11-05'));
         await b.waitForFunction(() => qpSubmissionDeadlines['100'] === '2026-11-05');
         await a.evaluate(key => updateQpPrintingStatus(key, 'Completed'), trackerKey);
