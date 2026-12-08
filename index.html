@@ -813,6 +813,7 @@
         let roomInventoryPlans = {};
         let editingSeatingRoomLayout = false;
         let seatingRoomLayoutDrafts = {};
+        const seatingSavedRoomSelections = new Map();
         let suppressSavedSeatingPreview = false;
         let suggestedSeatingPlan = (()=>{try{return JSON.parse(sessionStorage.getItem('vems_seating_suggestion')||'null')}catch{return null}})();
         let selectedSeatingDiagramRoom = savedWorkspaceState.seatingRoom||'';
@@ -3441,17 +3442,23 @@
             const usedSections=new Set(selectedRooms.map(room=>room.classSection).filter(Boolean));
             const classrooms=defaultSeatingRoomsForDate(exam,date).filter(room=>
                 !usedIds.has(room.id)&&!usedSections.has(room.classSection)&&!usedNames.has(room.name.toLowerCase()));
-            const knownNames=new Set([...usedNames,...classrooms.map(room=>room.name.toLowerCase())]);
+            const knownNames=new Set(classrooms.map(room=>room.name.toLowerCase()));
             const custom=[];
             for(const room of Object.values(seatingRooms)){
-                if(!room?.id||room.type==='classroom'||room.classSection||usedIds.has(String(room.id)))continue;
+                if(!room?.id||room.type==='classroom'||room.classSection)continue;
                 const name=examinationRoomName(room.name),nameKey=name.toLowerCase();
                 if(!name||knownNames.has(nameKey))continue;
                 knownNames.add(nameKey);
-                custom.push({...room,name});
+                custom.push({...room,name,added:usedIds.has(String(room.id))||usedNames.has(nameKey)});
             }
             custom.sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
             return{classrooms,custom};
+        }
+        function selectSavedSeatingRoom(select){
+            seatingSavedRoomSelections.set(seatingLayoutKey(),select.value);
+            const picker=select.closest('[data-saved-room-picker]'),option=select.selectedOptions[0];
+            picker.querySelector('button').disabled=!select.value||option?.dataset.added==='true';
+            picker.querySelector('[role="status"]').textContent=option?.dataset.added==='true'?'In this day’s layout.':'';
         }
         function addAvailableSeatingRoom(useSavedRoom=false){
             const select=document.getElementById(useSavedRoom?'seating-saved-room':'seating-remaining-room');
@@ -3461,13 +3468,14 @@
             const room=useSavedRoom
                 ?choices.custom.find(item=>String(item.id)===select?.value)
                 :choices.classrooms.find(item=>item.classSection===select?.value);
-            if(!room){select?.focus();return;}
+            if(!room||room.added){select?.focus();return;}
+            if(useSavedRoom)seatingSavedRoomSelections.set(seatingLayoutKey(),String(room.id));
             const dayConfig=room.layoutConfigs?.[seatingLayoutKey()];
             rooms.push({...cloneData(room),...cloneData(dayConfig||{}),id:room.id});
             editingSeatingRoomLayout=true;
             renderExamCreatorModule();
             setTimeout(()=>{
-                const cards=document.querySelectorAll('.seating-room-card'),card=cards[cards.length-1];
+                const card=document.querySelector(`.seating-room-card[data-room-id="${CSS.escape(String(room.id))}"]`);
                 card?.scrollIntoView({behavior:'smooth',block:'center'});
                 card?.classList.add('ring-4','ring-emerald-300');
                 setTimeout(()=>card?.classList.remove('ring-4','ring-emerald-300'),1600);
@@ -3617,6 +3625,7 @@
             }
             const selectedRooms=editingSeatingRoomLayout?seatingRoomLayoutDrafts[layoutKey]:savedRooms;
             const roomChoices=editingSeatingRoomLayout?availableSeatingRooms(exam,selectedDate,selectedRooms):null;
+            const savedRoomChoice=roomChoices?.custom.find(room=>String(room.id)===seatingSavedRoomSelections.get(layoutKey));
             const roomCards=selectedRooms.map(room=>{const columns=Math.max(1,Number(room.desksPerRow)||4),desks=Math.max(1,Number(room.rows)||5),extra=Math.max(0,Number(room.extraDesks)||0),locked=!editingSeatingRoomLayout;return`<article class="seating-room-card rounded-xl border bg-white p-3" data-room-id="${escapeHtml(room.id)}"><div class="mb-3 flex items-center justify-between gap-2">${locked?`<b class="text-sm text-indigo-950">${escapeHtml(examinationRoomName(room.name))}</b>`:`<input class="seating-room-name min-w-0 flex-1 rounded border border-indigo-200 p-1.5 text-sm font-bold text-indigo-950" value="${escapeHtml(examinationRoomName(room.name))}" aria-label="Room name" oninput="updateSeatingRoomDraft(this)">`} ${locked?'':`<button type="button" onclick="removeSeatingRoomFromLayout('${escapeHtml(room.id)}')" class="rounded bg-red-50 px-2 py-1 text-[10px] font-bold text-red-700">Remove</button>`}</div><div class="grid grid-cols-3 gap-2"><label class="text-[9px] font-bold text-slate-500">COLUMNS<input class="seating-room-columns mt-1 w-full rounded border p-2 text-sm" type="number" min="1" step="1" value="${columns}" ${locked?'disabled':''} oninput="updateSeatingRoomDraft(this)"></label><label class="text-[9px] font-bold text-slate-500">DESKS / ROW<input class="seating-room-desks mt-1 w-full rounded border p-2 text-sm" type="number" min="1" step="1" value="${desks}" ${locked?'disabled':''} oninput="updateSeatingRoomDraft(this)"></label><label class="text-[9px] font-bold text-amber-700">EXTRA DUAL DESKS · THIS DAY ONLY<input class="seating-room-extra mt-1 w-full rounded border border-amber-300 bg-amber-50 p-2 text-sm" type="number" min="0" max="50" step="1" value="${extra}" ${locked?'disabled':''} oninput="updateSeatingRoomDraft(this)"></label></div><div class="seating-room-capacity mt-2 text-[10px] text-slate-500">${columns*desks} regular + ${extra} extra = ${columns*desks+extra} desks · ${(columns*desks+extra)*2} seating</div></article>`;}).join('');
             const addControl=roomChoices?`<div class="mb-4 grid gap-3 rounded-xl border border-indigo-200 bg-indigo-50 p-3 xl:grid-cols-3">
                 <div class="flex flex-wrap items-end gap-2">
@@ -3628,14 +3637,15 @@
                     </label>
                     <button type="button" onclick="addAvailableSeatingRoom()" class="rounded bg-emerald-700 px-3 py-2 text-xs font-bold text-white" ${roomChoices.classrooms.length?'':'disabled'}>+ Add Available Room</button>
                 </div>
-                <div class="flex flex-wrap items-end gap-2">
+                <div data-saved-room-picker class="flex flex-wrap items-end gap-2">
                     <label class="min-w-0 flex-1 text-[10px] font-bold text-indigo-950">SAVED HALLS &amp; OTHER ROOMS
-                        <select id="seating-saved-room" class="mt-1 w-full rounded border bg-white p-2 text-xs" ${roomChoices.custom.length?'':'disabled'}>
-                            <option value="">${roomChoices.custom.length?'Select a room with saved capacity…':'No other saved rooms available'}</option>
-                            ${roomChoices.custom.map(room=>`<option value="${escapeHtml(String(room.id))}">${escapeHtml(room.name)}</option>`).join('')}
+                        <select id="seating-saved-room" onchange="selectSavedSeatingRoom(this)" class="mt-1 w-full rounded border bg-white p-2 text-xs" ${roomChoices.custom.length?'':'disabled'}>
+                            <option value="">${roomChoices.custom.length?'Select a room with saved capacity…':'No saved rooms available'}</option>
+                            ${roomChoices.custom.map(room=>`<option value="${escapeHtml(String(room.id))}" data-added="${room.added}" ${room===savedRoomChoice?'selected':''}>${escapeHtml(room.name)}${room.added?' — added':''}</option>`).join('')}
                         </select>
                     </label>
-                    <button type="button" onclick="addAvailableSeatingRoom(true)" class="rounded bg-emerald-700 px-3 py-2 text-xs font-bold text-white" ${roomChoices.custom.length?'':'disabled'}>+ Add Saved Room</button>
+                    <button type="button" onclick="addAvailableSeatingRoom(true)" onpointerdown="if(document.activeElement?.id==='seating-saved-room')event.preventDefault()" class="rounded bg-emerald-700 px-3 py-2 text-xs font-bold text-white disabled:opacity-60" ${!savedRoomChoice||savedRoomChoice.added?'disabled':''}>+ Add Saved Room</button>
+                    <p role="status" class="w-full text-[10px] font-semibold text-emerald-800">${savedRoomChoice?.added?'In this day’s layout.':''}</p>
                 </div>
                 <div class="flex flex-wrap items-end gap-2">
                     <label class="min-w-0 flex-1 text-[10px] font-bold text-indigo-950">OTHER ROOM NAME

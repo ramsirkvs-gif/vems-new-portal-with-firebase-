@@ -478,7 +478,7 @@ function scheduleSharedRender() {
 function runSharedRenderer(label,render){try{render();}catch(error){window.__vemsRenderErrors=window.__vemsRenderErrors||{};window.__vemsRenderErrors[label]=error?.message||String(error);console.error(`${label} display skipped:`,error);}}
 function refreshSharedViews() {
     // Do not replace an input while somebody is typing. Refresh after they leave it.
-    if (document.activeElement?.closest('input, select, textarea, [data-qp-print-buffer-form]')) {
+    if (document.activeElement?.closest('input, select, textarea, [data-qp-print-buffer-form], [data-saved-room-picker]')) {
         pendingLiveWorkspaceRefresh = true;
         let notice=document.getElementById('live-update-pending-notice');
         if(!notice){notice=document.createElement('div');notice.id='live-update-pending-notice';notice.className='fixed bottom-4 right-4 z-[180] rounded-lg bg-emerald-800 px-4 py-3 text-xs font-bold text-white shadow-xl';document.body.appendChild(notice);}
@@ -507,8 +507,8 @@ function refreshSharedViews() {
     processSeatingPublicationExpiry().catch(error=>console.warn('Seating expiry check deferred.',error));
 }
 document.addEventListener('focusout', event => {
-    const printBufferForm=event.target.closest('[data-qp-print-buffer-form]');
-    if(printBufferForm&&printBufferForm.contains(event.relatedTarget))return;
+    const controlGroup=event.target.closest('[data-qp-print-buffer-form], [data-saved-room-picker]');
+    if(controlGroup&&controlGroup.contains(event.relatedTarget))return;
     if (event.target.closest('#settings-signature-profiles, #public-notice-manager, #circular-editor, #exam-vault-editor, #faculty-order-manager') || event.target.id?.startsWith('circular-signature-')) return;
     scheduleSharedRender();
     if(pendingLiveWorkspaceRefresh)setTimeout(scheduleSharedRender,0);
