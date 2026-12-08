@@ -794,8 +794,22 @@ async function main() {
         },trackerKey);
         assert.equal(await a.locator('[data-qp-extra-copies]').first().textContent(),'+7');
         const bufferHeader=a.getByRole('columnheader',{name:/Extra Copies/});
-        await bufferHeader.getByLabel('Extra copies per QP').fill('3');
-        await bufferHeader.getByRole('button',{name:'Apply to All QPs',exact:true}).click();
+        const bufferInput=bufferHeader.getByLabel('Extra copies per QP');
+        const applyBuffer=bufferHeader.getByRole('button',{name:'Apply to All QPs',exact:true});
+        await bufferInput.fill('3');
+        denyWrites=true;
+        try{
+            await applyBuffer.click();
+            await bufferHeader.getByRole('status').getByText('Could not save. Try again.').waitFor();
+        }finally{denyWrites=false;}
+        assert.equal(await bufferInput.inputValue(),'3');
+        assert.equal(await a.locator('[data-qp-extra-copies]').first().textContent(),'+7');
+        await bufferInput.focus();
+        await bufferInput.press('Tab');
+        await a.evaluate(()=>refreshSharedViews());
+        assert.equal(await applyBuffer.isVisible(),true);
+        await applyBuffer.press('Enter');
+        await bufferHeader.getByRole('status').getByText('+3 saved for all QPs').waitFor();
         await b.waitForFunction(()=>archivedExams.find(ex=>String(ex.id)==='100')?.printingBufferCopies===3);
         assert.equal(await a.locator('[data-qp-extra-copies]').first().textContent(),'+3');
         assert.equal(await a.locator('tbody input[aria-label^="Extra copies"]').count(),0);

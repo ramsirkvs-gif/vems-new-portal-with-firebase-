@@ -790,6 +790,7 @@
 
         let qpSubmissionsTracker = {};
         let qpPrintingTracker = {};
+        const qpPrintBufferForms = new Map();
         let qpReceivingFormDirty = false;
         let qpReceivingDrafts = {};
         let qpOfficeOrders = {};
@@ -2758,12 +2759,33 @@
         function qpPrintBufferCopies(exam,key,enrolled){
             return Number(exam.printingBuffers?.[key]??exam.printingBufferCopies??Math.ceil(enrolled*0.05));
         }
-        async function saveQpPrintBuffer(examId,value){
-            const exam=archivedExams.find(item=>String(item.id)===String(examId)),copies=Number(value);
-            if(!exam||!String(value).trim()||!Number.isSafeInteger(copies)||copies<0)return;
+        function qpPrintBufferFormKey(examId){
+            return `${authorizedRole}:${selectedAcademicSession}:${examId}`;
+        }
+        function editQpPrintBuffer(form){
+            qpPrintBufferForms.set(qpPrintBufferFormKey(form.dataset.vaultId),{draft:form.elements.copies.value});
+            form.querySelector('[role="status"]').textContent='';
+        }
+        async function saveQpPrintBuffer(form){
+            const examId=form.dataset.vaultId,value=form.elements.copies.value,copies=Number(value);
+            const exam=archivedExams.find(item=>String(item.id)===examId),key=qpPrintBufferFormKey(examId);
+            if(!exam||!value.trim()||!Number.isSafeInteger(copies)||copies<0||qpPrintBufferForms.get(key)?.saving)return;
+            const state={draft:value,saving:true,message:'Saving…'};
+            qpPrintBufferForms.set(key,state);
+            form.elements.copies.readOnly=true;
+            form.querySelector('button').disabled=true;
+            form.querySelector('[role="status"]').textContent=state.message;
             exam.printingBufferCopies=copies;
             delete exam.printingBuffers;
-            await saveData(['archivedExams']);
+            let saved=false;
+            try{saved=await saveData(['archivedExams']);}
+            catch(error){
+                restoreSharedValues(['archivedExams']);
+                showSyncError(error.message);
+            }
+            qpPrintBufferForms.set(key,saved
+                ?{message:`+${copies} saved for all QPs`}
+                :{draft:value,message:'Could not save. Try again.'});
             renderExamCreatorModule();
         }
 
@@ -3313,6 +3335,8 @@
 
         function renderExamCreatorModule() {
             const activeMount=document.getElementById(`exam-creator-mount-${currentActiveRole==='principal'?'prin':currentActiveRole==='sec-ic'?'sec':'pri'}`);
+            const printingScroll=activeMount?.querySelector('[data-qp-printing-scroll]');
+            const printingScrollLeft=printingScroll?.scrollLeft;
             const preservePosition=!!activeMount?.childElementCount;
             const positionBeforeRender=Math.round(window.scrollY);
             if(preservePosition)lastWorkspaceScrollY=positionBeforeRender;
@@ -3324,6 +3348,8 @@
             if (prinMount) prinMount.innerHTML = currentActiveRole === 'principal' ? htmlContent : '';
             if (secMount) secMount.innerHTML = currentActiveRole === 'sec-ic' ? htmlContent : '';
             if (priMount) priMount.innerHTML = currentActiveRole === 'pri-ic' ? htmlContent : '';
+            const nextPrintingScroll=activeMount?.querySelector('[data-qp-printing-scroll]');
+            if(nextPrintingScroll&&printingScroll?.dataset.qpPrintingScroll===nextPrintingScroll.dataset.qpPrintingScroll)nextPrintingScroll.scrollLeft=printingScrollLeft;
             if (isExamConfigOpen) renderDatesheetDaysContainer();
             keepWorkflowDayVisible('seating-vault-days',selectedSeatingDate);
             keepWorkflowDayVisible('invigilation-vault-days',selectedInvigilationDate);
@@ -3910,6 +3936,7 @@
             const selectedExam = currentExamList.find(ex => String(ex.id) === String(selectedPreExamVaultId));
             if(!selectedExam)return '<div class="rounded-xl bg-white p-6">Select a vault to open its Pre-Exam workspace. <button type="button" onclick="closeExamVault()" class="font-bold text-indigo-800">Back to vaults</button></div>';
             selectedPreExamVaultId = selectedExam.id;
+            const printBufferForm=qpPrintBufferForms.get(qpPrintBufferFormKey(selectedExam.id))||{};
             qpSubmissionDeadline = qpSubmissionDeadlines[String(selectedExam.id)] || '';
             const subjectsList = getExamSubjectsListForVault(selectedExam.id);
             const internalSetterSubjects = subjectsList.filter(item=>!item.isExternal);
@@ -4079,7 +4106,7 @@
                                 <h3 class="text-base font-bold text-indigo-950">🖨️ QP Printing Demand & Progress Tracker</h3>
                                 <div class="flex flex-wrap gap-2"><button type="button" onclick="triggerQpDemandPrintReport()" class="bg-indigo-600 text-white text-xs font-bold px-4 py-2 rounded">🖨️ Print Indent Sheet</button><button type="button" onclick="toggleQpPrintingPublishing(${jsArg(selectedExam.id)})" class="${String(publicPortalBoards.qpPrinting?.examId)===String(selectedExam.id)?'bg-red-700':'bg-emerald-700'} text-white text-xs font-bold px-4 py-2 rounded">${String(publicPortalBoards.qpPrinting?.examId)===String(selectedExam.id)?'⏹ Stop Public Printing Status':'📢 Publish Printing Status'}</button></div>
                             </div>
-                            <div class="overflow-x-auto border rounded-xl">
+                            <div data-qp-printing-scroll="${escapeHtml(String(selectedExam.id))}" class="overflow-x-auto border rounded-xl">
                                 <table class="w-full text-xs text-left text-slate-700">
                                     <thead class="bg-indigo-950 text-white uppercase">
                                         <tr>
@@ -4087,11 +4114,12 @@
                                             <th class="p-3 text-center text-[9px]">Section-wise<br><span class="font-normal normal-case">A + B + C…</span></th>
                                             <th class="p-3 text-center">Enrolled</th>
                                             <th class="p-3 text-center">
-                                                <form data-vault-id="${escapeHtml(String(selectedExam.id))}" onsubmit="event.preventDefault();saveQpPrintBuffer(this.dataset.vaultId,this.elements.copies.value)" class="mt-1 flex flex-col items-center gap-1 normal-case">
+                                                <form data-vault-id="${escapeHtml(String(selectedExam.id))}" data-qp-print-buffer-form onsubmit="event.preventDefault();saveQpPrintBuffer(this)" class="mt-1 flex flex-col items-center gap-1 normal-case">
                                                     <label class="text-xs font-bold">Extra Copies (+)
-                                                        <input name="copies" aria-label="Extra copies per QP" type="number" min="0" step="1" required value="${escapeHtml(selectedExam.printingBufferCopies??'')}" class="mt-1 block w-20 rounded border bg-white px-2 py-1 text-center text-indigo-950">
+                                                        <input name="copies" aria-label="Extra copies per QP" type="number" min="0" step="1" required value="${escapeHtml(printBufferForm.draft??selectedExam.printingBufferCopies??'')}" oninput="editQpPrintBuffer(this.form)" ${printBufferForm.saving?'readonly':''} class="mt-1 block w-20 rounded border bg-white px-2 py-1 text-center text-indigo-950">
                                                     </label>
-                                                    <button type="submit" class="rounded bg-indigo-700 px-2 py-1 text-[10px] font-bold text-white">Apply to All QPs</button>
+                                                    <button type="submit" ${printBufferForm.saving?'disabled':''} onpointerdown="if(document.activeElement===this.form.elements.copies)event.preventDefault()" class="rounded bg-indigo-700 px-2 py-1 text-[10px] font-bold text-white disabled:opacity-60">Apply to All QPs</button>
+                                                    <span role="status" class="text-[10px] font-normal">${escapeHtml(printBufferForm.message||'')}</span>
                                                 </form>
                                             </th>
                                             <th class="p-3 text-center">Final Print Order</th>
