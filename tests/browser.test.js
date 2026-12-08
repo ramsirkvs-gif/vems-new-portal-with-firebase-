@@ -922,6 +922,27 @@ async function main() {
         await a.evaluate(()=>renderExamCreatorModule());
         assert.equal(await a.locator('.seating-room-card').count(),1);
         assert.match(await a.locator('.seating-room-card').innerText(),/Library Annex/);
+        const libraryId=await a.evaluate(()=>{
+            const dayOne=savedSeatingLayoutRooms('100|2026-11-01')[0];
+            archivedExams.find(exam=>exam.id===100).datesheetSnapshot.push({id:90,dateStr:'2026-11-02',paperSlots:[]});
+            selectSeatingDate('2026-11-02');
+            return dayOne.id;
+        });
+        assert.equal(await a.locator('.seating-room-card').count(),0,'saved custom rooms must be selectable without being added automatically');
+        await a.selectOption('#seating-remaining-room',{label:'Library Annex'});
+        await a.getByRole('button',{name:'+ Add Available Room',exact:true}).click();
+        const reusableRoom=a.locator('.seating-room-card');
+        assert.equal(await reusableRoom.getAttribute('data-room-id'),libraryId);
+        assert.equal(await reusableRoom.locator('.seating-room-extra').inputValue(),'0','day-specific extra desks must not carry over');
+        await reusableRoom.locator('.seating-room-columns').fill('9');
+        await a.getByRole('button',{name:/Save Room Layout/}).click();
+        await a.getByRole('button',{name:/Edit Room Layout/}).waitFor();
+        assert.deepEqual(await a.evaluate(()=>['2026-11-01','2026-11-02'].map(date=>savedSeatingLayoutRooms('100|'+date)[0].desksPerRow)),[4,9]);
+        await a.evaluate(()=>{
+            const exam=archivedExams.find(item=>item.id===100);
+            exam.datesheetSnapshot=exam.datesheetSnapshot.filter(day=>day.id!==90);
+            selectSeatingDate('2026-11-01');
+        });
         await a.getByRole('button',{name:'⚡ Generate New Automatic Seating as per Updated Layout',exact:true}).click();
         await a.waitForFunction(()=>suggestedSeatingPlan?.plan.rooms.length===1 && suggestedSeatingPlan.plan.rooms[0].name==='Library Annex');
         await a.getByRole('button',{name:/Edit Room Layout/}).click();
