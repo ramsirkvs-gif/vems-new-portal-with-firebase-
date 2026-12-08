@@ -1722,16 +1722,21 @@ async function main() {
         }
         assert.equal(rosterUpdate.options.some(text=>text.includes('PGT-Chemistry-Vacant')),false);
         await a.evaluate(async()=>{
-            sectionConfigs={...sectionConfigs,'12-B':['CHEMISTRY']};
-            await saveData(['sectionConfigs']);
+            sectionConfigs={...sectionConfigs,'12-B':['ENGLISH'],'10-A':['MATHS BASIC','MATHS STANDARD']};
+            teachers=[...teachers,{id:'previous-chemistry',name:'Test Previous Chemistry Teacher',desig:'PGT-Chemistry',allotments:[{cls:'12',sec:'B',subject:'CHEMISTRY',qpSetter:'Self',evaluator:'Self'}]}];
+            archivedExams=[...archivedExams,{id:'dec-timetable-review',title:'PB-2',datesheetSnapshot:[{dateStr:'2026-12-14',paperSlots:[{cls:'12',subject:'CHEMISTRY',selectedSections:['B']}]}]}];
+            await saveData(['sectionConfigs','teachers','archivedExams']);
             switchTab('teachers');
         });
         await a.getByRole('button',{name:'Review Updated Faculty Allotments',exact:true}).click();
-        const chemistryAllotment=a.getByRole('checkbox',{name:/12-B · CHEMISTRY.*NAGENDRA RAI/});
+        const chemistryAllotment=a.getByRole('checkbox',{name:/12-B · CHEMISTRY.*NAGENDRA RAI.*default evaluator also changes/});
         await chemistryAllotment.check();
         await a.getByRole('button',{name:'Save selected changes',exact:true}).click();
         await a.locator('#faculty-pdf-status').getByText('Saved 1 selected roster changes.').waitFor();
         await b.waitForFunction(()=>teachers.find(teacher=>teacher.id==='existing-nagendra')?.allotments.some(item=>item.cls==='12'&&item.sec==='B'&&item.subject==='CHEMISTRY'));
+        assert.match(await a.evaluate(()=>mappedEvaluatorForExamRow({cls:'12',section:'B',subject:'CHEMISTRY'})),/NAGENDRA RAI/);
+        assert.equal(await a.evaluate(()=>teachers.find(teacher=>teacher.id==='existing-nagendra').allotments.find(item=>item.sec==='B').qpSetter),'Test Previous Chemistry Teacher');
+        assert.deepEqual(await a.evaluate(()=>sectionConfigs['12-B']),['ENGLISH']);
         assert.equal(await a.evaluate(()=>timetableOptionBrief(teachers.find(teacher=>teacher.id==='existing-nagendra'),'2026-12-14')),'TT: 6 classes');
         console.log('PASS: saved roster review links a confirmed class and subject and the December source supplies the period timetable');
 

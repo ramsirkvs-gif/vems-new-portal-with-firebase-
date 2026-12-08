@@ -24,7 +24,9 @@
         ['MATHS', 'MATHEMATICS'], ['WORKEXPERIANCE', 'WORKEXPERIENCE'],
         ['BST', 'BSTD', 'BUSINESSSTUDIES'], ['POLITICALSCIENCE', 'POLSCI'],
         ['SOCIALSCIENCE', 'SOCIALSTUDIES'], ['COMPUTERLITERACY', 'COMPUTERLIT'],
-        ['COUNSELING', 'COUNSELLING']
+        ['COUNSELING', 'COUNSELLING'], ['HINDI', 'HINDICORE'],
+        ['ENGLISH', 'ENGLISHCORE'], ['VOCATIONALSKILL', 'VOCATIONAL', 'VOCATIONALEDUCATION', 'SKILLEDUCATION'],
+        ['PHE', 'PHYSICALANDHEALTHEDUCATION']
     ];
     let preview;
     let loading = 0;
@@ -72,21 +74,47 @@
         });
     }
 
-    function subjectChanges(rows) {
+    function subjectsForSlot(labels, sourceSubject, cls) {
+        const subjects = [...new Set(labels.filter(subject => typeof subject === 'string'))];
+        const sourceKey = subjectKey(sourceSubject);
+        const matches = subjects.filter(subject => subjectKey(subject) === sourceKey);
+        if (matches.length || cls !== '10' || sourceKey !== 'MATHS') return matches.length === 1 ? matches : [];
+        const standard = subjects.filter(subject => /^(MATHS|MATHEMATICS)STANDARD$/.test(normalizedSubjectMatch(subject)));
+        const basic = subjects.filter(subject => /^(MATHS|MATHEMATICS)BASIC$/.test(normalizedSubjectMatch(subject)));
+        return standard.length <= 1 && basic.length <= 1 ? [...standard, ...basic] : [];
+    }
+
+    function subjectChanges(rows, useDateSheets) {
+        const papersBySection = new Map();
+        if (useDateSheets) {
+            for (const exam of archivedExams) {
+                for (const {cls, selectedSections, subject} of examDatesheetRows(exam)) {
+                    for (const sec of selectedSections || []) {
+                        const key = `${cls}-${sec}`;
+                        if (!papersBySection.has(key)) papersBySection.set(key, []);
+                        papersBySection.get(key).push(subject);
+                    }
+                }
+            }
+        }
         const proposals = new Map();
         const changes = [];
         rows.forEach(([name, cls, sec, sourceSubject]) => {
             const key = `${cls}-${sec}`;
             const config = sectionConfigs[key];
-            const subjects = [...new Set(Array.isArray(config) ? config : Object.values(config?.subjects || {}))].filter(s => subjectKey(s) === subjectKey(sourceSubject));
-            if (subjects.length !== 1) {
-                changes.push({ issue: `${key} · ${sourceSubject}: check the VEMS subject mapping for ${name}.`, mapping: true });
+            const labels = Array.isArray(config) ? config : Object.values(config?.subjects || {});
+            const configured = subjectsForSlot(labels, sourceSubject, useDateSheets ? cls : '');
+            const scheduled = subjectsForSlot(papersBySection.get(key) || [], sourceSubject, cls);
+            const subjects = configured.length ? configured : scheduled;
+            if (!subjects.length) {
+                changes.push({ issue: `${key} · ${sourceSubject}: no matching exam subject for ${name}. ${useDateSheets ? 'This period still counts toward TT load.' : ''}`, mapping: true });
                 return;
             }
-            const subject = subjects[0];
-            const slot = JSON.stringify([cls, sec, subject]);
-            if (!proposals.has(slot)) proposals.set(slot, new Set());
-            proposals.get(slot).add(name);
+            subjects.forEach(subject => {
+                const slot = JSON.stringify([cls, sec, subject]);
+                if (!proposals.has(slot)) proposals.set(slot, new Set());
+                proposals.get(slot).add(name);
+            });
         });
         for (const [slot, names] of proposals) {
             const [cls, sec, subject] = JSON.parse(slot);
@@ -107,7 +135,10 @@
                     changes.push({ issue: `${label}: check the faculty record for ${name}.` });
                     continue;
                 }
-                if (owners.includes(target)) continue;
+                if (owners.includes(target)) {
+                    changes.push({ issue: `${label}: already assigned to ${target.name}.`, current: true });
+                    continue;
+                }
                 const previous = owners.length === 1 ? owners[0] : null;
                 const previousAllotments = (previous?.allotments || []).filter(matchesSlot);
                 const transfer = !shared && previousAllotments.length === 1
@@ -117,16 +148,19 @@
                     continue;
                 }
                 const allotment = { cls, sec, subject };
+                let evaluatorMoves = false;
                 if (transfer) {
                     const saved = previousAllotments[0];
                     const originalSetter = saved.qpSetter;
                     const qpSetter = !originalSetter || originalSetter === 'Self' ? previous.name
                         : originalSetter.startsWith('TEAM::') ? originalSetter.replace(/\bSelf\b/g, String(previous.id))
                         : originalSetter;
-                    const evaluator = !saved.evaluator || saved.evaluator === 'Self' ? previous.name : saved.evaluator;
+                    const currentEvaluatorIsOwner = !saved.evaluator || saved.evaluator === 'Self';
+                    evaluatorMoves = useDateSheets && currentEvaluatorIsOwner;
+                    const evaluator = currentEvaluatorIsOwner ? (evaluatorMoves ? 'Self' : previous.name) : saved.evaluator;
                     Object.assign(allotment, saved, { cls, sec, subject, qpSetter, evaluator });
                 }
-                changes.push({ label, before: owners.map(t => t.name).join(', '), after: target?.name || name, target, desig, previous: transfer ? previous : null, matchesSlot, allotment, shared });
+                changes.push({ label, before: owners.map(t => t.name).join(', '), after: target?.name || name, target, desig, previous: transfer ? previous : null, matchesSlot, allotment, shared, evaluatorMoves });
             }
         }
         return changes;
@@ -142,6 +176,7 @@
         changes.forEach((item, index) => {
             const row = document.createElement(item.issue ? 'p' : 'label');
             row.className = 'block rounded border p-2';
+            if (item.current) return;
             if (item.issue) {
                 row.append(item.issue);
                 issues.append(row);
@@ -155,24 +190,26 @@
             checkbox.className = 'mr-2';
             row.append(checkbox, item.shared && item.before
                 ? `${item.label}: Add ${item.after} alongside ${item.before}`
-                : `${item.label}: ${item.before || 'Unassigned'} → ${item.after}`);
+                : `${item.label}: ${item.before || 'Unassigned'} → ${item.after}${item.evaluatorMoves ? ' (default evaluator also changes)' : ''}`);
             review.append(row);
         });
-        const skipped = changes.length - count;
+        const current = changes.filter(item => item.current).length;
+        const skipped = changes.length - count - current;
         if (skipped) {
             summary.textContent = `Review ${skipped} excluded rows`;
             review.append(issues);
         }
-        status.textContent = count
-            ? `${count} changes available. Tick the rows you want to save. ${unmapped} rows have no unique VEMS subject mapping.`
-            : `No changes can be saved from this PDF. Matching assignments may already be up to date. ${unmapped} rows have no unique VEMS subject mapping.`;
+        status.textContent = (count
+            ? `${count} changes available. Tick the rows you want to save.`
+            : 'No new allotments are ready to save.') + (current ? ` ${current} allotments already match.` : '')
+            + (unmapped ? ` ${unmapped} rows have no matching exam subject.` : '');
         apply.disabled = true;
     }
 
     review.addEventListener('change', () => { apply.disabled = !review.querySelector('input:checked'); });
 
     function baseline(kind) {
-        return JSON.stringify(kind === 'ct' ? [teachers, classTeacherAssignments, sectionConfigs] : [teachers, sectionConfigs]);
+        return JSON.stringify(kind === 'ct' ? [teachers, classTeacherAssignments, sectionConfigs] : [teachers, sectionConfigs, archivedExams.map(exam => exam.datesheetSnapshot)]);
     }
 
     function resetPreview() {
@@ -191,7 +228,7 @@
         if (request !== loading || !eligible()) return;
         if (!Array.isArray(rows)) throw new Error('Choose a supported 2026–27 timetable or CT / Co-CT PDF.');
         const kind = key === ctPdf ? 'ct' : 'teachers';
-        const changes = kind === 'ct' ? ctChanges(rows) : subjectChanges(rows);
+        const changes = kind === 'ct' ? ctChanges(rows) : subjectChanges(rows, key === subjectPdf);
         preview = { kind, changes, baseline: baseline(kind), store: sharedStore };
         display(changes);
     }
