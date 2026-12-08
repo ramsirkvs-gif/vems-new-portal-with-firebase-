@@ -990,7 +990,9 @@ async function main() {
         const hallViews=await a.evaluate(async()=>{
             const room={id:'hall',name:'MP Hall',rows:1,desksPerRow:2};
             const plan={rooms:[room],assignments:[]};
+            const locations=[studentSeatingLocation(room,{desk:1}),studentSeatingLocation(room,{desk:2}),studentSeatingLocation({...room,name:'Examination Room 10-A'},{desk:1})];
             return {
+                locations,
                 desk:seatingDeskDiagrams(plan),
                 print:printableRoomSeating(room,plan),
                 attendance:sensitiveAttendanceFlightHtml({room,assignments:[]},new Set(),room.id),
@@ -999,10 +1001,11 @@ async function main() {
         });
         for(const view of [hallViews.desk,hallViews.print,hallViews.attendance]){
             assert.match(view,/PRIMARY SIDE[\s\S]*RIVER SIDE/);
-            assert.match(view,/COLUMN 1 FROM RIVER SIDE/);
+            assert.match(view,/COLUMN 1 FROM PRIMARY SIDE[\s\S]*COLUMN 2 FROM PRIMARY SIDE/);
             assert.doesNotMatch(view,/WINDOW SIDE|GATE \/ DOOR SIDE/);
         }
-        assert.match(hallViews.pdf,/Columns counted from RIVER SIDE toward PRIMARY SIDE/);
+        assert.deepEqual(hallViews.locations,[{column:1,desk:1},{column:2,desk:1},{column:2,desk:1}]);
+        assert.match(hallViews.pdf,/Columns counted from PRIMARY SIDE toward RIVER SIDE/);
         assert.equal(await a.evaluate(async()=>{const{exam,plan,roomId}=selectedSeatingRoomContext(),blob=seatingRoomPdfBlob(plan,roomId,exam.title,selectedSeatingDate);return blob?.type==='application/pdf'&&new TextDecoder().decode((await blob.arrayBuffer()).slice(0,4))==='%PDF';}),true,'the selected examination room must produce a real shareable PDF');
         await a.evaluate(()=>switchPreExamSubTab('invigilation'));
         assert.match(await a.getByRole('alert').filter({hasText:/Latest Seating Arrangement/}).innerText(),/not saved[\s\S]*exact saved arrangement/,'Invigilation must block stale room data while a newer Seating arrangement is still unsaved');
