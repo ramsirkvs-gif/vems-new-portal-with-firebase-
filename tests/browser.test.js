@@ -700,6 +700,33 @@ async function main() {
 
         await a.evaluate(() => switchTab('exam-creator-prin'));
         assert.equal(await a.locator('#exam-creator-mount-prin button',{hasText:'Delete Vault'}).count(),1);
+        await a.evaluate(()=>{
+            archivedExams.push({id:'PB-2-test',title:'Pre-Board 2 (PB-2)',fromDate:'2026-12-10',toDate:'2026-12-10',datesheetSnapshot:[{id:1,dateStr:'2026-12-10',paperSlots:[]}]});
+            renderExamCreatorModule();
+        });
+        const vaultList=a.locator('#examination-vault-list');
+        assert.equal(await vaultList.locator('article h4').textContent(),'Pre-Board 2 (PB-2)');
+        await vaultList.getByRole('button',{name:/Unlock Vault/}).click();
+        const unlock=a.getByRole('dialog');
+        await unlock.getByLabel('Portal passcode').fill('incorrect');
+        await unlock.getByRole('button',{name:'Unlock and open'}).click();
+        await unlock.getByRole('alert').getByText(/verification failed/).waitFor();
+        await unlock.getByLabel('Portal passcode').fill(rolePasscodes.principal);
+        await unlock.getByRole('button',{name:'Unlock and open'}).click();
+        await a.locator('#selected-exam-vault-workspace h2').getByText(/Existing Exam/).waitFor();
+        await a.getByRole('button',{name:/Back to All Examination Vaults/}).click();
+        await vaultList.getByRole('button',{name:'Open Vault',exact:true}).click();
+        await a.getByRole('button',{name:/Open Pre-Exam Workspace/}).click();
+        await a.getByText('Pre-Board 2 (PB-2)',{exact:true}).first().waitFor();
+        assert.equal(await a.evaluate(()=>selectedPreExamVaultId),'PB-2-test');
+        await a.evaluate(()=>closePreExamFullPageWorkspace());
+        for(const action of [/Open During-Exam Workspace/,/Open After-Exam Workspace/]){
+            await a.getByRole('button',{name:action}).click();
+            assert.match(await a.locator('#lifecycle-stage-workspace').innerText(),/Working with: Pre-Board 2/);
+            await a.getByRole('button',{name:'✕ Close',exact:true}).click();
+        }
+        await a.evaluate(()=>{archivedExams=archivedExams.filter(exam=>exam.id!=='PB-2-test');});
+        console.log('PASS: older vault requires a passcode and all three workflows stay on PB-2');
         await a.evaluate(() => openExamVault(100));
         await a.locator('#selected-exam-vault-workspace').waitFor();
         assert.match(await a.locator('#exam-creator-mount-prin h2').innerText(),/Existing Exam Examination Vault/);
@@ -1235,7 +1262,7 @@ async function main() {
         assert.equal(await a.evaluate(()=>examDayPublished(archivedExams.find(item=>String(item.id)==='100'),'2026-11-01')),true,'stopping one date must leave the other published exam dates live');
         await a.getByRole('button',{name:'⏹ Stop Publishing',exact:true}).click();
         await a.waitForFunction(()=>!publicPortalBoards.examDayFlow);
-        await a.getByRole('button',{name:'🔙 Exit',exact:true}).click();
+        await a.getByRole('button',{name:'← Back to Vault',exact:true}).click();
         assert.equal(await a.locator('#selected-exam-vault-workspace').count(),1,'Pre-Exam Exit must return to the selected Vault overview');
         assert.match(await a.evaluate(()=>{selectedPostExamStep=1;return renderAfterExamWorkspace(archivedExams.find(item=>String(item.id)==='100'));}),/Bundle Collection Duty[\s\S]*Bundle collection duty[\s\S]*BUNDLE COLLECTOR/,'After-Exam must begin with a day-wise room bundle-collection duty page');
         assert.deepEqual(await a.evaluate(()=>{const exam=archivedExams.find(item=>String(item.id)==='100'),rows=postExamBundleRows(exam,'2026-11-01');return{count:rows.length,fields:rows[0]&&[rows[0].roomName,rows[0].subject,rows[0].received,rows[0].invigilators.length]};}),{count:1,fields:['Examination Room 10-A','SCIENCE',1,2]},'After-Exam receipt rows must carry the saved room, subject, absentee-adjusted script count and invigilator names');
