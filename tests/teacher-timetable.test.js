@@ -13,6 +13,30 @@ test('source retains every uploaded staff/day row and all eight user-supplied pe
  assert.deepEqual(data.periods.map(p=>[p.start,p.end]),[['08:20','09:00'],['09:00','09:40'],['09:40','10:20'],['10:20','11:00'],['11:30','12:10'],['12:10','12:50'],['12:50','13:30'],['13:30','14:10']]);
  assert.equal(data.teachers.find(t=>t.id==='3').days.MON[1],'12E');assert.equal(data.teachers.find(t=>t.id==='36').name,'MS. GOCHAM YAGOM');
 });
+test('December PDF supplies the verified daily loads and instructor links',()=>{
+ const updated=require('../assets/teacher-timetable-2026-12-08.js');
+ assert.equal(updated.teachers.length,81);
+ assert.equal(updated.teachers.reduce((n,t)=>n+Object.keys(t.days).length,0),486);
+ for(const teacher of updated.teachers){
+  for(const [day,entries] of Object.entries(teacher.days)){
+   assert.equal(entries.length,8);
+   assert.equal(entries.filter(Boolean).length,teacher.load[day],teacher.name+' '+day);
+  }
+ }
+ const names=['Nagendra Rai','Amal Mandal','Taken Luchi','Pokli Kayi'];
+ assert.deepEqual(names.map(name=>P.daily(updated,{name},'2026-12-14').periods.filter(period=>period.entry).length),[6,5,6,5]);
+ assert.match(P.daily(updated,{name:'Amal Mandal'},'2026-12-18').periods[4].entry,/Lab.*11C.*11E.*IP/);
+ assert.equal(P.resolve(updated,{name:'MR. AVINASH SINGH'}).name,'ON TASK MR. AVINASH X AND XII');
+ const mappings={linked:{teacherName:'Portal alias',sourceId:'3',sourceName:'MRS. E.T. ZIRDO',sourceSha256:data.sha256}};
+ assert.equal(P.resolve(updated,{id:'linked',name:'Portal alias'},mappings).name,'MRS. E.T. ZIRDO');
+ assert.equal(P.resolve(updated,{id:'off',name:'Amal Mandal'},{off:{teacherName:'Amal Mandal',sourceId:'none',sourceSha256:data.sha256}}),null);
+ const layout=P.classify({ttSuspendedClasses:{'2026-12-14':['11']}},'2026-12-14',[{entry:'11A (CS) · room note: 12B',classSections:['11A']}]);
+ assert.equal(layout.running.length,0);
+ assert.equal(layout.suspended.length,1);
+ const roster=require('../faculty-pdf-rosters.json')['2026-27'][updated.sha256];
+ assert.ok(roster.some(row=>row.join('|')==='NAGENDRA RAI|12|B|Chemistry'));
+ assert.ok(roster.some(row=>row.join('|')==='MR POKLI KAYI|11|A|Vocational/Skill'));
+});
 test('school calendar weekdays are stable across timezones, leap dates and year rollover',()=>{
  assert.equal(P.dayKey('2026-11-09'),'MON');assert.equal(P.dayKey('2026-11-10'),'TUES');assert.equal(P.dayKey('2026-11-14'),'SAT');assert.equal(P.dayKey('2026-11-15'),'SUN');assert.equal(P.dayKey('2026-02-30'),'');assert.equal(P.dayKey('bad'),'');assert.equal(P.nextDate('2026-12-31'),'2027-01-01');
 });

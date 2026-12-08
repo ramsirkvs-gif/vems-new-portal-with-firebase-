@@ -18,16 +18,21 @@ const TeacherTimetablePlanner = (() => {
         if (!teacher) return null;
         const explicit = mappings[String(teacher.id)];
         if (explicit && explicit.teacherName === teacher.name) {
+            if(explicit.sourceId==='none')return null;
             const row=data.teachers.find(row=>row.id===explicit.sourceId);
-            return row && (!explicit.sourceName || explicit.sourceName===row.name) && (!explicit.sourceSha256 || explicit.sourceSha256===data.sha256) ? row : null;
+            if(!explicit.sourceSha256||explicit.sourceSha256===data.sha256){
+                return row&&(!explicit.sourceName||explicit.sourceName===row.name)?row:null;
+            }
+            if(explicit.sourceSha256!==data.previousSourceSha256)return null;
+            if(row?.previousSourceName&&explicit.sourceName===row.previousSourceName)return row;
         }
-        const matches = data.teachers.filter(row => key(row.name) === key(teacher.name));
+        const matches = data.teachers.filter(row => [row.name,...(row.aliases||[])].some(name=>key(name)===key(teacher.name)));
         return matches.length === 1 ? matches[0] : null;
     }
     function daily(data, teacher, date, mappings = {}) {
         const record = resolve(data,teacher,mappings), day = dayKey(date), entries = record?.days[day];
         return {record,day,known:Array.isArray(entries) && entries.length === data.periods.length,
-            periods:data.periods.map((period,index)=>({...period,entry:entries?.[index] || ''}))};
+            periods:data.periods.map((period,index)=>({...period,entry:entries?.[index] || '',...(record?.classSections?.[day]?{classSections:record.classSections[day][index]}:{})}))};
     }
     function compare(data, teacher, date, from, to, mappings = {}) {
         const today = daily(data,teacher,date,mappings), valid = validWindow(from,to);
@@ -72,7 +77,7 @@ const TeacherTimetablePlanner = (() => {
     function classify(exam,date,periods) {
         const suspended=suspendedClasses(exam,date),running=[],stopped=[];
         periods.forEach(p=>{
-            const matches=[...p.entry.matchAll(/\b(1[0-2]|[1-9])\s*[-]?\s*([A-Z])\b/g)];
+            const matches=[...(Array.isArray(p.classSections)?p.classSections.join(' '):p.entry).matchAll(/\b(1[0-2]|[1-9])\s*[-]?\s*([A-Z])\b/g)];
             if(!matches.length){running.push({...p,entry:p.entry+' (class not recognised: review)'});return;}
             const split=flag=>matches.filter(m=>suspended.has(String(Number(m[1])))===flag).map(m=>m[0]);
             if(split(true).length)stopped.push({...p,entry:split(false).length?split(true).join(' + '):p.entry});

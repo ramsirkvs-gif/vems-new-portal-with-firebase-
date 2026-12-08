@@ -44,7 +44,7 @@ async function notifyTree(name) {
 async function main() {
     const server = http.createServer((request, response) => {
         const filename = request.url.split('?')[0] === '/' ? 'index.html' : request.url.split('?')[0].slice(1);
-        if (!['index.html', 'sync-store.js', 'app-sync.js', 'evaluation-planning.js', 'teacher-timetable.js', 'teacher-timetable-ui.js', 'assets/teacher-timetable-2026-11-08.js', 'seating-expiry.js', 'mission-attendance-crypto.js', 'faculty-pdf-update.js', 'faculty-pdf-rosters.json'].includes(filename)) { response.writeHead(404).end(); return; }
+        if (!['index.html', 'sync-store.js', 'app-sync.js', 'evaluation-planning.js', 'teacher-timetable.js', 'teacher-timetable-ui.js', 'assets/teacher-timetable-2026-11-08.js', 'assets/teacher-timetable-2026-12-08.js', 'seating-expiry.js', 'mission-attendance-crypto.js', 'faculty-pdf-update.js', 'faculty-pdf-rosters.json'].includes(filename)) { response.writeHead(404).end(); return; }
         response.setHeader('Content-Type', filename.endsWith('.js') ? 'application/javascript' : filename.endsWith('.json') ? 'application/json' : 'text/html');
         response.end(fs.readFileSync(path.join(root, filename)));
     });
@@ -1726,14 +1726,14 @@ async function main() {
             await saveData(['sectionConfigs']);
             switchTab('teachers');
         });
-        await a.getByRole('button',{name:'Review New Faculty Allotments',exact:true}).click();
+        await a.getByRole('button',{name:'Review Updated Faculty Allotments',exact:true}).click();
         const chemistryAllotment=a.getByRole('checkbox',{name:/12-B · CHEMISTRY.*NAGENDRA RAI/});
         await chemistryAllotment.check();
         await a.getByRole('button',{name:'Save selected changes',exact:true}).click();
         await a.locator('#faculty-pdf-status').getByText('Saved 1 selected roster changes.').waitFor();
         await b.waitForFunction(()=>teachers.find(teacher=>teacher.id==='existing-nagendra')?.allotments.some(item=>item.cls==='12'&&item.sec==='B'&&item.subject==='CHEMISTRY'));
-        assert.equal(await a.evaluate(()=>TeacherTimetablePlanner.resolve(VEMSTeacherTimetable,teachers.find(teacher=>teacher.id==='existing-nagendra'),timetableMappings())),null);
-        console.log('PASS: saved roster review links a confirmed class and subject without assuming a period timetable match');
+        assert.equal(await a.evaluate(()=>timetableOptionBrief(teachers.find(teacher=>teacher.id==='existing-nagendra'),'2026-12-14')),'TT: 6 classes');
+        console.log('PASS: saved roster review links a confirmed class and subject and the December source supplies the period timetable');
 
         data.roles.secondary = null;
         await Promise.all(subscriptions.filter(s => s.page === secondary && s.path === 'roles/secondary').map(s =>

@@ -5,7 +5,7 @@
     const apply = document.getElementById('faculty-pdf-apply');
     const reviewNew = document.getElementById('faculty-new-allotments');
     const ctPdf = '4d5429be27591d16a2d51c67c08bc05e00f948b213833c5bd5b3700f11bb2578';
-    const subjectPdf = '06b36cbd552d9a3d7ccb7eee905dbca8801f14da0825fe794673e1e3ae1daa1f';
+    const subjectPdf = '96165cfaa06b25c3b66a36e6f983261940577a56f996d7f63da91886bfd6166d';
     const aliases = {
         ADESHCHOUDHARY: ['ADESHCHOUDHRY'], BHAIRVIYADAV: ['BHAIRVI'],
         EJUMTAIPODIAZIRDO: ['ETZIRDO'], LAISHRAMGANGADEVI: ['LGANGADEVI'],
@@ -72,16 +72,15 @@
         });
     }
 
-    function subjectChanges(rows, onlyNewFaculty = false) {
+    function subjectChanges(rows) {
         const proposals = new Map();
         const changes = [];
-        const included = name => !onlyNewFaculty || Object.hasOwn(newFaculty, nameKey(name));
         rows.forEach(([name, cls, sec, sourceSubject]) => {
             const key = `${cls}-${sec}`;
             const config = sectionConfigs[key];
             const subjects = [...new Set(Array.isArray(config) ? config : Object.values(config?.subjects || {}))].filter(s => subjectKey(s) === subjectKey(sourceSubject));
             if (subjects.length !== 1) {
-                if (included(name)) changes.push({ issue: `${key} · ${sourceSubject}: check the VEMS subject mapping for ${name}.`, mapping: true });
+                changes.push({ issue: `${key} · ${sourceSubject}: check the VEMS subject mapping for ${name}.`, mapping: true });
                 return;
             }
             const subject = subjects[0];
@@ -90,8 +89,6 @@
             proposals.get(slot).add(name);
         });
         for (const [slot, names] of proposals) {
-            const reviewNames = [...names].filter(included);
-            if (!reviewNames.length) continue;
             const [cls, sec, subject] = JSON.parse(slot);
             const label = `${cls}-${sec} · ${subject}`;
             const matchesSlot = allotment => String(allotment.cls) === cls && String(allotment.sec) === sec && allotmentSubjectParts(allotment.subject).some(part => subjectKey(part) === subjectKey(subject));
@@ -102,7 +99,7 @@
                 changes.push({ issue: `${label}: review multiple timetable teachers (${[...names].join(', ')}).` });
                 continue;
             }
-            for (const name of reviewNames) {
+            for (const name of names) {
                 const matches = findFaculty(name);
                 const target = matches[0];
                 const desig = newFaculty[nameKey(name)];
@@ -187,14 +184,14 @@
         return request;
     }
 
-    async function loadRosterPreview(request, key, onlyNewFaculty = false) {
-        const response = await fetch('faculty-pdf-rosters.json');
+    async function loadRosterPreview(request, key) {
+        const response = await fetch('faculty-pdf-rosters.json?v=2026-12-08');
         if (!response.ok) throw new Error('The roster data could not be loaded.');
         const rows = (await response.json())['2026-27'][key];
         if (request !== loading || !eligible()) return;
-        if (!Array.isArray(rows)) throw new Error('Choose the supplied 2026–27 master TT.pdf or CTs .PDF. This upload supports those two documents.');
+        if (!Array.isArray(rows)) throw new Error('Choose a supported 2026–27 timetable or CT / Co-CT PDF.');
         const kind = key === ctPdf ? 'ct' : 'teachers';
-        const changes = kind === 'ct' ? ctChanges(rows) : subjectChanges(rows, onlyNewFaculty);
+        const changes = kind === 'ct' ? ctChanges(rows) : subjectChanges(rows);
         preview = { kind, changes, baseline: baseline(kind), store: sharedStore };
         display(changes);
     }
@@ -219,7 +216,7 @@
         if (!eligible()) return;
         status.textContent = 'Checking the saved class and subject allotments…';
         try {
-            await loadRosterPreview(request, subjectPdf, true);
+            await loadRosterPreview(request, subjectPdf);
         } catch (error) {
             if (request === loading) status.textContent = error.message;
         }

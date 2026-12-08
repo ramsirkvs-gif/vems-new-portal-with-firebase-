@@ -12,7 +12,7 @@
     <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
     <script src="sync-store.js"></script>
     <script src="mission-attendance-crypto.js?v=20261109"></script>
-    <script src="assets/teacher-timetable-2026-11-08.js"></script>
+    <script src="assets/teacher-timetable-2026-12-08.js"></script>
     <script src="teacher-timetable.js"></script>
     <script src="teacher-timetable-ui.js"></script>
     <script src="seating-expiry.js"></script>
@@ -435,9 +435,9 @@
                     <section id="faculty-pdf-update" class="rounded-xl border border-indigo-200 bg-indigo-50/60 p-5">
                         <h3 class="text-sm font-bold text-indigo-900">Upload subject timetable or CT / Co-CT PDF</h3>
                         <div class="mt-3 space-y-3 text-sm">
-                            <p>Choose master TT.pdf for subject teachers or CTs .PDF for class teachers and co-class teachers. Upload one file at a time, then select the changes to save.</p>
+                            <p>Review class and subject allotments from the 8 December timetable, or upload a supported timetable or CT / Co-CT PDF. Select the changes to save.</p>
                             <label class="block font-semibold">Faculty PDF <input id="faculty-pdf-file" type="file" accept=".pdf,application/pdf" class="block w-full rounded border p-2"></label>
-                            <button id="faculty-new-allotments" type="button" class="rounded border border-indigo-300 bg-white px-4 py-2 font-semibold text-indigo-900">Review New Faculty Allotments</button>
+                            <button id="faculty-new-allotments" type="button" class="rounded border border-indigo-300 bg-white px-4 py-2 font-semibold text-indigo-900">Review Updated Faculty Allotments</button>
                             <p id="faculty-pdf-status" role="status" aria-live="polite"></p>
                             <div id="faculty-pdf-review" class="max-h-96 space-y-2 overflow-auto"></div>
                             <button id="faculty-pdf-apply" type="button" disabled class="rounded bg-indigo-700 px-4 py-2 font-semibold text-white disabled:opacity-50">Save selected changes</button>
@@ -5191,6 +5191,6 @@
     </script>
     <script src="evaluation-planning.js?v=20261117-core-team"></script>
     <script src="app-sync.js?v=20261117-evaluation-access"></script>
-    <script src="faculty-pdf-update.js?v=3" defer></script>
+    <script src="faculty-pdf-update.js?v=4" defer></script>
 </body>
 </html>
