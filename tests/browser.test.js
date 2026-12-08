@@ -786,14 +786,19 @@ async function main() {
         assert.equal(await a.locator(`[id^="ms-received-"]`).isChecked(), true);
         await a.evaluate(() => switchPreExamSubTab('qp-printing'));
         assert.equal(await a.locator('select').last().isDisabled(), false);
-        const printBuffer=a.getByLabel('Extra copies for SCIENCE');
-        await printBuffer.fill('7');
-        await printBuffer.press('Tab');
-        await b.waitForFunction(key=>archivedExams.find(ex=>String(ex.id)==='100')?.printingBuffers?.[key]===7,trackerKey);
-        await a.getByLabel('Extra copies per QP').fill('3');
-        await a.getByRole('button',{name:'Apply to All QPs',exact:true}).click();
+        await a.evaluate(async key=>{
+            const exam=archivedExams.find(ex=>String(ex.id)==='100');
+            exam.printingBuffers={[key]:7};
+            await saveData(['archivedExams']);
+            renderExamCreatorModule();
+        },trackerKey);
+        assert.equal(await a.locator('[data-qp-extra-copies]').first().textContent(),'+7');
+        const bufferHeader=a.getByRole('columnheader',{name:/Extra Copies/});
+        await bufferHeader.getByLabel('Extra copies per QP').fill('3');
+        await bufferHeader.getByRole('button',{name:'Apply to All QPs',exact:true}).click();
         await b.waitForFunction(()=>archivedExams.find(ex=>String(ex.id)==='100')?.printingBufferCopies===3);
-        assert.equal(await printBuffer.inputValue(),'3');
+        assert.equal(await a.locator('[data-qp-extra-copies]').first().textContent(),'+3');
+        assert.equal(await a.locator('tbody input[aria-label^="Extra copies"]').count(),0);
         const printCopies=await a.evaluate(()=>{
             const exam=archivedExams.find(ex=>String(ex.id)==='100');
             const oldOpen=window.open;

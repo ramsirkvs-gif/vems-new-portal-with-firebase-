@@ -2758,15 +2758,11 @@
         function qpPrintBufferCopies(exam,key,enrolled){
             return Number(exam.printingBuffers?.[key]??exam.printingBufferCopies??Math.ceil(enrolled*0.05));
         }
-        async function saveQpPrintBuffer(examId,key,value){
+        async function saveQpPrintBuffer(examId,value){
             const exam=archivedExams.find(item=>String(item.id)===String(examId)),copies=Number(value);
             if(!exam||!String(value).trim()||!Number.isSafeInteger(copies)||copies<0)return;
-            if(key===null){
-                exam.printingBufferCopies=copies;
-                delete exam.printingBuffers;
-            }else{
-                exam.printingBuffers={...(exam.printingBuffers||{}),[key]:copies};
-            }
+            exam.printingBufferCopies=copies;
+            delete exam.printingBuffers;
             await saveData(['archivedExams']);
             renderExamCreatorModule();
         }
@@ -4083,12 +4079,6 @@
                                 <h3 class="text-base font-bold text-indigo-950">🖨️ QP Printing Demand & Progress Tracker</h3>
                                 <div class="flex flex-wrap gap-2"><button type="button" onclick="triggerQpDemandPrintReport()" class="bg-indigo-600 text-white text-xs font-bold px-4 py-2 rounded">🖨️ Print Indent Sheet</button><button type="button" onclick="toggleQpPrintingPublishing(${jsArg(selectedExam.id)})" class="${String(publicPortalBoards.qpPrinting?.examId)===String(selectedExam.id)?'bg-red-700':'bg-emerald-700'} text-white text-xs font-bold px-4 py-2 rounded">${String(publicPortalBoards.qpPrinting?.examId)===String(selectedExam.id)?'⏹ Stop Public Printing Status':'📢 Publish Printing Status'}</button></div>
                             </div>
-                            <form data-vault-id="${escapeHtml(String(selectedExam.id))}" onsubmit="event.preventDefault();saveQpPrintBuffer(this.dataset.vaultId,null,this.elements.copies.value)" class="flex flex-wrap items-end gap-3">
-                                <label class="text-xs font-bold text-indigo-950">Extra copies per QP
-                                    <input name="copies" type="number" min="0" step="1" required value="${escapeHtml(selectedExam.printingBufferCopies??'')}" class="mt-1 block w-24 rounded border p-2">
-                                </label>
-                                <button type="submit" class="rounded bg-indigo-700 px-4 py-2 text-xs font-bold text-white">Apply to All QPs</button>
-                            </form>
                             <div class="overflow-x-auto border rounded-xl">
                                 <table class="w-full text-xs text-left text-slate-700">
                                     <thead class="bg-indigo-950 text-white uppercase">
@@ -4096,7 +4086,14 @@
                                             <th class="p-3">Exam Date</th><th class="p-3">Class & Subject</th>
                                             <th class="p-3 text-center text-[9px]">Section-wise<br><span class="font-normal normal-case">A + B + C…</span></th>
                                             <th class="p-3 text-center">Enrolled</th>
-                                            <th class="p-3 text-center">Extra Copies (+)</th>
+                                            <th class="p-3 text-center">
+                                                <form data-vault-id="${escapeHtml(String(selectedExam.id))}" onsubmit="event.preventDefault();saveQpPrintBuffer(this.dataset.vaultId,this.elements.copies.value)" class="mt-1 flex flex-col items-center gap-1 normal-case">
+                                                    <label class="text-xs font-bold">Extra Copies (+)
+                                                        <input name="copies" aria-label="Extra copies per QP" type="number" min="0" step="1" required value="${escapeHtml(selectedExam.printingBufferCopies??'')}" class="mt-1 block w-20 rounded border bg-white px-2 py-1 text-center text-indigo-950">
+                                                    </label>
+                                                    <button type="submit" class="rounded bg-indigo-700 px-2 py-1 text-[10px] font-bold text-white">Apply to All QPs</button>
+                                                </form>
+                                            </th>
                                             <th class="p-3 text-center">Final Print Order</th>
                                             <th class="p-3 text-center">QP / MS Source Status</th>
                                             <th class="p-3 text-center">Status</th>
@@ -4115,7 +4112,7 @@
                                                     <td class="p-3 font-bold text-indigo-900">${escapeHtml((sub.dates||[]).map(formatOrderDate).join(', ')||'—')}</td><td class="p-3 font-bold">Class ${escapeHtml(formatClass(sub.cls))} - ${escapeHtml(sub.subject)}</td>
                                                     <td class="p-2 text-center text-[9px] font-semibold text-slate-500 whitespace-nowrap" title="${escapeHtml(sectionCounts.map(item=>`Section ${item.section}: ${item.count}`).join(', '))}">${escapeHtml(sectionCounts.map(item=>item.count).join(' + ')||'—')}</td>
                                                     <td class="p-3 text-center font-bold">${count}</td>
-                                                    <td class="p-3 text-center"><span aria-hidden="true">+</span> <input type="number" min="0" step="1" required aria-label="Extra copies for ${escapeHtml(sub.subject)}" data-vault-id="${escapeHtml(String(selectedExam.id))}" data-qp-key="${escapeHtml(sub.key)}" value="${buffer}" onchange="if(this.reportValidity())saveQpPrintBuffer(this.dataset.vaultId,this.dataset.qpKey,this.value)" class="w-20 rounded border border-amber-300 bg-amber-50 p-1.5 text-center font-bold text-amber-900"></td>
+                                                    <td data-qp-extra-copies class="p-3 text-center font-bold text-amber-900">+${buffer}</td>
                                                     <td class="p-3 text-center font-extrabold text-emerald-900">${final} Copies</td>
                                                     <td class="p-3 text-center"><span class="${receiving.style} font-bold px-2 py-1 rounded text-[10px]">${receiving.label}</span></td>
                                                     <td class="p-3 text-center">
