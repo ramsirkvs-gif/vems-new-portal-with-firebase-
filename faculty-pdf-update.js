@@ -3,7 +3,9 @@
     const status = document.getElementById('faculty-pdf-status');
     const review = document.getElementById('faculty-pdf-review');
     const apply = document.getElementById('faculty-pdf-apply');
+    const reviewNew = document.getElementById('faculty-new-allotments');
     const ctPdf = '4d5429be27591d16a2d51c67c08bc05e00f948b213833c5bd5b3700f11bb2578';
+    const subjectPdf = '06b36cbd552d9a3d7ccb7eee905dbca8801f14da0825fe794673e1e3ae1daa1f';
     const aliases = {
         ADESHCHOUDHARY: ['ADESHCHOUDHRY'], BHAIRVIYADAV: ['BHAIRVI'],
         EJUMTAIPODIAZIRDO: ['ETZIRDO'], LAISHRAMGANGADEVI: ['LGANGADEVI'],
@@ -70,15 +72,16 @@
         });
     }
 
-    function subjectChanges(rows) {
+    function subjectChanges(rows, onlyNewFaculty = false) {
         const proposals = new Map();
         const changes = [];
+        const included = name => !onlyNewFaculty || Object.hasOwn(newFaculty, nameKey(name));
         rows.forEach(([name, cls, sec, sourceSubject]) => {
             const key = `${cls}-${sec}`;
             const config = sectionConfigs[key];
             const subjects = [...new Set(Array.isArray(config) ? config : Object.values(config?.subjects || {}))].filter(s => subjectKey(s) === subjectKey(sourceSubject));
             if (subjects.length !== 1) {
-                changes.push({ issue: `${key} · ${sourceSubject}: check the VEMS subject mapping for ${name}.`, mapping: true });
+                if (included(name)) changes.push({ issue: `${key} · ${sourceSubject}: check the VEMS subject mapping for ${name}.`, mapping: true });
                 return;
             }
             const subject = subjects[0];
@@ -87,6 +90,8 @@
             proposals.get(slot).add(name);
         });
         for (const [slot, names] of proposals) {
+            const reviewNames = [...names].filter(included);
+            if (!reviewNames.length) continue;
             const [cls, sec, subject] = JSON.parse(slot);
             const label = `${cls}-${sec} · ${subject}`;
             const matchesSlot = allotment => String(allotment.cls) === cls && String(allotment.sec) === sec && allotmentSubjectParts(allotment.subject).some(part => subjectKey(part) === subjectKey(subject));
@@ -97,7 +102,7 @@
                 changes.push({ issue: `${label}: review multiple timetable teachers (${[...names].join(', ')}).` });
                 continue;
             }
-            for (const name of names) {
+            for (const name of reviewNames) {
                 const matches = findFaculty(name);
                 const target = matches[0];
                 const desig = newFaculty[nameKey(name)];
@@ -173,27 +178,48 @@
         return JSON.stringify(kind === 'ct' ? [teachers, classTeacherAssignments, sectionConfigs] : [teachers, sectionConfigs]);
     }
 
-    fileInput.addEventListener('change', async () => {
+    function resetPreview() {
         const request = ++loading;
         preview = null;
         review.replaceChildren();
         apply.disabled = true;
         status.textContent = '';
+        return request;
+    }
+
+    async function loadRosterPreview(request, key, onlyNewFaculty = false) {
+        const response = await fetch('faculty-pdf-rosters.json');
+        if (!response.ok) throw new Error('The roster data could not be loaded.');
+        const rows = (await response.json())['2026-27'][key];
+        if (request !== loading || !eligible()) return;
+        if (!Array.isArray(rows)) throw new Error('Choose the supplied 2026–27 master TT.pdf or CTs .PDF. This upload supports those two documents.');
+        const kind = key === ctPdf ? 'ct' : 'teachers';
+        const changes = kind === 'ct' ? ctChanges(rows) : subjectChanges(rows, onlyNewFaculty);
+        preview = { kind, changes, baseline: baseline(kind), store: sharedStore };
+        display(changes);
+    }
+
+    fileInput.addEventListener('change', async () => {
+        const request = resetPreview();
         const file = fileInput.files[0];
         if (!file || !eligible()) return;
         status.textContent = 'Checking the uploaded PDF…';
         try {
             const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
             const key = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
-            const response = await fetch('faculty-pdf-rosters.json');
-            if (!response.ok) throw new Error('The PDF roster data could not be loaded.');
-            const rows = (await response.json())['2026-27'][key];
-            if (request !== loading || !eligible()) return;
-            if (!Array.isArray(rows)) throw new Error('Choose the supplied 2026–27 master TT.pdf or CTs .PDF. This upload supports those two documents.');
-            const kind = key === ctPdf ? 'ct' : 'teachers';
-            const changes = kind === 'ct' ? ctChanges(rows) : subjectChanges(rows);
-            preview = { kind, changes, baseline: baseline(kind), store: sharedStore };
-            display(changes);
+            await loadRosterPreview(request, key);
+        } catch (error) {
+            if (request === loading) status.textContent = error.message;
+        }
+    });
+
+    reviewNew.addEventListener('click', async () => {
+        const request = resetPreview();
+        fileInput.value = '';
+        if (!eligible()) return;
+        status.textContent = 'Checking the saved class and subject allotments…';
+        try {
+            await loadRosterPreview(request, subjectPdf, true);
         } catch (error) {
             if (request === loading) status.textContent = error.message;
         }
@@ -203,14 +229,14 @@
         if (!preview || !eligible()) return;
         const { kind, changes, store, baseline: before } = preview;
         if (store !== sharedStore || before !== baseline(kind)) {
-            status.textContent = 'VEMS changed while you were reviewing. Choose the PDF again to refresh the comparison.';
+            status.textContent = 'VEMS changed while you were reviewing. Open the roster review again to refresh the comparison.';
             apply.disabled = true;
             fileInput.value = '';
             return;
         }
         const selected = [...review.querySelectorAll('input:checked')].map(input => changes[Number(input.value)]);
         if (!selected.length) return;
-        apply.disabled = fileInput.disabled = true;
+        apply.disabled = fileInput.disabled = reviewNew.disabled = true;
         const collection = kind === 'ct' ? 'classTeacherAssignments' : 'teachers';
         const expected = new Map();
         const snapshot = store.view(collection) || {};
@@ -242,7 +268,7 @@
                 }
             }
             const saved = await saveData([collection], { [collection]: [...expected.values()] });
-            status.textContent = saved ? `Saved ${selected.length} selected roster changes.` : 'VEMS did not confirm the update. Check the sync status and upload again.';
+            status.textContent = saved ? `Saved ${selected.length} selected roster changes.` : 'VEMS did not confirm the update. Check the sync status and reopen the review.';
             if (saved) {
                 renderTeachers();
                 renderFacultyDisplayOrder();
@@ -255,7 +281,7 @@
             preview = null;
             review.replaceChildren();
             fileInput.value = '';
-            fileInput.disabled = false;
+            fileInput.disabled = reviewNew.disabled = false;
         }
     });
 })();

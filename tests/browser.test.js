@@ -44,8 +44,8 @@ async function notifyTree(name) {
 async function main() {
     const server = http.createServer((request, response) => {
         const filename = request.url.split('?')[0] === '/' ? 'index.html' : request.url.split('?')[0].slice(1);
-        if (!['index.html', 'sync-store.js', 'app-sync.js', 'evaluation-planning.js', 'teacher-timetable.js', 'teacher-timetable-ui.js', 'assets/teacher-timetable-2026-11-08.js', 'seating-expiry.js', 'mission-attendance-crypto.js'].includes(filename)) { response.writeHead(404).end(); return; }
-        response.setHeader('Content-Type', filename.endsWith('.js') ? 'application/javascript' : 'text/html');
+        if (!['index.html', 'sync-store.js', 'app-sync.js', 'evaluation-planning.js', 'teacher-timetable.js', 'teacher-timetable-ui.js', 'assets/teacher-timetable-2026-11-08.js', 'seating-expiry.js', 'mission-attendance-crypto.js', 'faculty-pdf-update.js', 'faculty-pdf-rosters.json'].includes(filename)) { response.writeHead(404).end(); return; }
+        response.setHeader('Content-Type', filename.endsWith('.js') ? 'application/javascript' : filename.endsWith('.json') ? 'application/json' : 'text/html');
         response.end(fs.readFileSync(path.join(root, filename)));
     });
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -1721,6 +1721,20 @@ async function main() {
             assert.equal(rosterUpdate.options.filter(text=>text.includes(name)).length,1);
         }
         assert.equal(rosterUpdate.options.some(text=>text.includes('PGT-Chemistry-Vacant')),false);
+        await a.evaluate(async()=>{
+            sectionConfigs={...sectionConfigs,'12-B':['CHEMISTRY']};
+            await saveData(['sectionConfigs']);
+            switchTab('teachers');
+        });
+        await a.getByRole('button',{name:'Review New Faculty Allotments',exact:true}).click();
+        const chemistryAllotment=a.getByRole('checkbox',{name:/12-B · CHEMISTRY.*NAGENDRA RAI/});
+        await chemistryAllotment.check();
+        await a.getByRole('button',{name:'Save selected changes',exact:true}).click();
+        await a.locator('#faculty-pdf-status').getByText('Saved 1 selected roster changes.').waitFor();
+        await b.waitForFunction(()=>teachers.find(teacher=>teacher.id==='existing-nagendra')?.allotments.some(item=>item.cls==='12'&&item.sec==='B'&&item.subject==='CHEMISTRY'));
+        assert.equal(await a.evaluate(()=>TeacherTimetablePlanner.resolve(VEMSTeacherTimetable,teachers.find(teacher=>teacher.id==='existing-nagendra'),timetableMappings())),null);
+        console.log('PASS: saved roster review links a confirmed class and subject without assuming a period timetable match');
+
         data.roles.secondary = null;
         await Promise.all(subscriptions.filter(s => s.page === secondary && s.path === 'roles/secondary').map(s =>
             secondary.evaluate(id => window.testDeliver(id, null), s.id)));
