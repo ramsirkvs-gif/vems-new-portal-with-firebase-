@@ -220,7 +220,19 @@ function synchronizeStudentWorkflow(inputNames,now){
         const selected=days[flow.date]||days[Object.keys(days).sort()[0]];assignBoard('examDayFlow',{...flow,...(selected||{}),days});
     }
     const duty=publicPortalBoards.liveDuty,dutyExam=examFor(duty);
-    if(duty&&dutyExam&&!dutyExam.afterExamFrozen){const days={};for(const [date,published] of Object.entries(duty.days||{})){const current=invigilationDayPublication(dutyExam,date),rooms=current.rooms.map(room=>({...room,...(published.rooms||[]).find(saved=>String(saved.roomId)===String(room.roomId)),roomName:room.roomName,studentCount:room.studentCount,bundles:room.bundles})),relievers=rooms.filter(room=>room.reliever&&room.reliever!=='—').map(room=>({name:room.reliever,roomName:room.roomName,from:room.reliefFrom,to:room.reliefTo}));days[date]={...published,rooms,relievers};}assignBoard('liveDuty',{...duty,days});}
+    if(duty&&dutyExam&&!dutyExam.afterExamFrozen){
+        const days={};
+        for(const [date,published] of Object.entries(duty.days||{})){
+            const current=invigilationDayPublication(dutyExam,date);
+            const rooms=current.rooms.map(room=>{
+                const saved=(published.rooms||[]).find(item=>String(item.roomId)===String(room.roomId));
+                return {...room,...saved,relievers:publishedRoomRelievers(saved||room),roomName:room.roomName,studentCount:room.studentCount,bundles:room.bundles};
+            });
+            const relievers=rooms.flatMap(room=>room.relievers.map(name=>({name,roomName:room.roomName,from:room.reliefFrom,to:room.reliefTo})));
+            days[date]={...published,rooms,relievers};
+        }
+        assignBoard('liveDuty',{...duty,days});
+    }
     const inventory=publicPortalBoards.roomInventoryStatus,inventoryExam=examFor(inventory);
     if(inventory&&inventoryExam&&!inventoryExam.afterExamFrozen){const days={};for(const [date,published] of Object.entries(inventory.days||{})){days[date]={...roomInventoryStatusDay(inventoryExam,date),publishedAt:published.publishedAt};}assignBoard('roomInventoryStatus',{...inventory,days});}
     for(const [key,mode] of [['examDayAttendance','roomwise'],['examDayAttendanceClasswise','classwise']]){

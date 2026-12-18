@@ -44,7 +44,7 @@ function refreshTimetableDutyPreview(){
     const ctx=timetablePreviewContext,modal=document.getElementById('teacher-duty-tt-preview');if(!ctx || !modal)return;
     if(!timetableStaffAccess()){closeTimetableDutyPreview();return;}
     const exam=archivedExams.find(e=>String(e.id)===ctx.examId),teacher=teachers.find(t=>String(t.id)===ctx.teacherId),record=invigilationPlans[ctx.examId]?.[ctx.date]?.[ctx.roomId];
-    if(!exam || !teacher || ctx.roomId && !(ctx.field==='relieverId'?String(record?.relieverId)===ctx.teacherId:(record?.invigilators || []).some(id=>String(id)===ctx.teacherId))){closeTimetableDutyPreview();return;}
+    if(!exam || !teacher || ctx.roomId && !(ctx.field==='relieverId'?[record?.relieverId,...(record?.additionalRelieverIds || [])].some(id=>String(id)===ctx.teacherId):(record?.invigilators || []).some(id=>String(id)===ctx.teacherId))){closeTimetableDutyPreview();return;}
     const html=timetableDutyPreviewHtml(exam,ctx.date,teacher,ctx.field,record || {reliefFrom:ctx.from,reliefTo:ctx.to});
     if(ctx.html===html)return;ctx.html=html;modal.querySelector('section').innerHTML=html;modal.querySelector('[data-close-tt-preview]').onclick=closeTimetableDutyPreview;modal.querySelector('[data-close-tt-preview]').focus();
 }

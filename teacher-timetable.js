@@ -49,7 +49,7 @@ const TeacherTimetablePlanner = (() => {
         occupied.filter(item=>item.date===date).forEach(item=>{
             const roomId=String(item.room.id), record=plans[String(exam.id)]?.[date]?.[roomId] || {}, room=item.room.name || roomId;
             [...new Set((record.invigilators || []).filter(Boolean).map(String))].forEach(teacherId=>rows.push({teacherId,role:'Invigilation',room,...window}));
-            if(record.relieverId) rows.push({teacherId:String(record.relieverId),role:'Relieving',room,from:record.reliefReportTime || record.reliefFrom || '',to:record.reliefTo || ''});
+            for(const id of [record.relieverId,...(record.additionalRelieverIds || [])].filter(Boolean)) rows.push({teacherId:String(id),role:'Relieving',room,from:record.reliefReportTime || record.reliefFrom || '',to:record.reliefTo || ''});
         });
         return rows;
     }

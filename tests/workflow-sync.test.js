@@ -13,7 +13,7 @@ function setup(){
     context.getExamSubjectsListForVault=id=>{const target=context.archivedExams.find(exam=>String(exam.id)===String(id));return (target?.datesheetSnapshot||[]).flatMap(day=>day.paperSlots.map(slot=>({key:`${id}|${slot.cls}|${slot.subject}`,cls:slot.cls,subject:slot.subject,sections:slot.selectedSections||[]})));};
     const expiry=require('../seating-expiry.js');context.seatingPublicationPlan=expiry.planFor;
     vm.createContext(context);
-    for(const name of ['isStudentActive','studentTakesSubject','reorderedStudentSubjects','studentCsvReplacementRows','saveStudent','seatingCandidates','examSubjectMappingIssues','qpPrintBufferCopies','qpPrintingPublicationRows','allocateTwoPerDesk','seatingDeskRuleViolations','actualOccupiedRoomRows','occupiedInvigilationRooms','publicExamDayRoom','duringExamDayRecord','duringRoomInvigilatorNames','roomQuestionPaperPackets','mpHallAttendanceDuty','invigilationDayPublication','roomInventoryStatusDay','seatingPlanFor','admitCardCandidates','seatingRoomOrientation','seatingColumnNumber','studentSeatingLocation','admitCardSchedule','admitCardPublicationRows','examDayFlowDays','examDayFlowForDate','examDaySubmissionDate','examDaySubmissionValid','compareExamAttendanceCandidate','examDayAttendanceReportHtml','examDayClasswiseAttendanceReportHtml','studentSubjectDirectoryRows','rollDirectorySections','validRollDirectoryField','applyExamDayAttendanceSubmissions','workflowSeatingReviewMessage','emergencyOfflineAttendanceRooms','emergencyOfflineAttendancePdfBlob','createPdfFromStreams'])install(context,app,name);
+    for(const name of ['isStudentActive','studentTakesSubject','reorderedStudentSubjects','studentCsvReplacementRows','saveStudent','seatingCandidates','examSubjectMappingIssues','qpPrintBufferCopies','qpPrintingPublicationRows','allocateTwoPerDesk','seatingDeskRuleViolations','actualOccupiedRoomRows','occupiedInvigilationRooms','publicExamDayRoom','duringExamDayRecord','duringRoomInvigilatorNames','roomQuestionPaperPackets','mpHallAttendanceDuty','roomRelieverSlots','publishedRoomRelievers','invigilationDayPublication','roomInventoryStatusDay','seatingPlanFor','admitCardCandidates','seatingRoomOrientation','seatingColumnNumber','studentSeatingLocation','admitCardSchedule','admitCardPublicationRows','examDayFlowDays','examDayFlowForDate','examDaySubmissionDate','examDaySubmissionValid','compareExamAttendanceCandidate','examDayAttendanceReportHtml','examDayClasswiseAttendanceReportHtml','studentSubjectDirectoryRows','rollDirectorySections','validRollDirectoryField','applyExamDayAttendanceSubmissions','workflowSeatingReviewMessage','emergencyOfflineAttendanceRooms','emergencyOfflineAttendancePdfBlob','createPdfFromStreams'])install(context,app,name);
     for(const name of ['samePublishedData','liveFacultyRosterRows','synchronizeStudentWorkflow','refreshPublishedDataForChanges','publishedImpactsForChanges','askPublishedUpdateDecision','sharedValue','workflowReceiptRows','workflowReceiptSnapshot','studentWorkflowConfirmationMessage','waitForWorkflowConfirmationIdle','saveData'])install(context,sync,name);
     const room={id:'r1',name:'Room 1',rows:2,desksPerRow:1,deskCount:2,attendancePin:'123'},assignments=context.allocateTwoPerDesk(context.seatingCandidates(exam,date).candidates,[room]).assignments;
     context.seatingPlans={7:{[date]:{method:'auto',rooms:[room],assignments}}};
@@ -113,4 +113,22 @@ test('no completion popup appears while other Firebase writes are still pending'
 });
 test("unrelated section updates do not inherit another section's seating review warning",async()=>{
  const {c}=setup();c.studentRecords['8']={B:{x:{id:'x',class:'8',section:'B',name:'Unrelated',subjects:['SCIENCE']}}};const alerts=[];c.alert=message=>alerts.push(message);c.seatingPlans[7]['2026-11-04'].rosterReview={reason:'Old other-section warning'};await c.saveData(['students'],{}, {workflowConfirmation:{label:'Other section saved',sections:['8-B']}});assert.match(alerts[0],/NO ACTIVE EXAM WORKFLOW/);assert.doesNotMatch(alerts[0],/Old other-section warning/);
+});
+
+test('student workflow refresh preserves both published MP Hall relievers in their shared time slot',async()=>{
+    const {c,exam,date,refresh}=setup();
+    c.seatingPlans[7][date].rooms[0].name='MP Hall';
+    c.teachers.push({id:'first',name:'First Reliever'},{id:'second',name:'Second Reliever'});
+    const record=c.invigilationPlans[7][date].r1;
+    Object.assign(record,{relieverId:'first',additionalRelieverIds:['second'],reliefFrom:'10:00',reliefTo:'10:30'});
+    const published=c.invigilationDayPublication(exam,date);
+    const expected=[
+        {name:'First Reliever',roomName:'MP Hall',from:'10:00',to:'10:30'},
+        {name:'Second Reliever',roomName:'MP Hall',from:'10:00',to:'10:30'}
+    ];
+    assert.deepEqual(copy(published.relievers),expected);
+    c.publicPortalBoards.liveDuty.days[date]=published;
+    record.additionalRelieverIds=[];
+    await refresh();
+    assert.deepEqual(copy(c.publicPortalBoards.liveDuty.days[date].relievers),expected);
 });
